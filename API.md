@@ -49,10 +49,12 @@ curl --location 'http://localhost:8080/auth/session' \
 
 ## Chat Completions
 
+در مثال‌های مسیرهای محافظت‌شده، فرض بر این است که کلید سرویس را در متغیر `Authorization` گذاشته‌اید و حساب واردشده در مجموعهٔ توکن‌ها موجود است. `YOUR_SERVICE_KEY` را با کلید خود جایگزین کنید. اگر از توکن بیرونی استفاده می‌کنید، طبق بخش احراز هویت آن را پس از کلید و یک فاصله بفرستید.
+
 ```bash
 curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "auto",
   "messages": [
@@ -71,7 +73,7 @@ curl --location 'http://localhost:8080/v1/chat/completions' \
 ```bash
 curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "auto",
   "messages": [
@@ -128,7 +130,7 @@ curl --location 'http://localhost:8080/v1/chat/completions' \
 ```bash
 curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "auto",
   "messages": [
@@ -190,7 +192,7 @@ curl --location 'http://localhost:8080/v1/chat/completions' \
 ```bash
 curl --location 'http://localhost:8080/v1/responses' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "auto",
   "instructions": "کوتاه و به فارسی پاسخ بده.",
@@ -317,7 +319,7 @@ data: {"type":"response.completed","response":{...,"usage":{...}}}
 
 ```bash
 curl --location 'http://localhost:8080/v1/models' \
---header 'Authorization: Bearer access_token'
+--header 'Authorization: Bearer YOUR_SERVICE_KEY'
 ```
 
 ## بارگذاری و پرسش از فایل
@@ -326,7 +328,7 @@ curl --location 'http://localhost:8080/v1/models' \
 
 ```bash
 curl --location 'http://localhost:8080/v1/files' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --form 'purpose="assistants"' \
 --form 'file=@"/path/to/test.pdf"'
 ```
@@ -336,7 +338,7 @@ curl --location 'http://localhost:8080/v1/files' \
 ```bash
 curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "auto",
   "messages": [{
@@ -355,7 +357,7 @@ curl --location 'http://localhost:8080/v1/chat/completions' \
 ```bash
 curl --location 'http://localhost:8080/v1/images/generations' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "gpt-image-2",
   "prompt": "یک گربهٔ نارنجی با عینک آفتابی، هنر دیجیتال",
@@ -408,7 +410,7 @@ data: [DONE]
 
 ```bash
 curl --location 'http://localhost:8080/v1/images/edits' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --form 'prompt="گربه را به سگ شیبا تبدیل کن"' \
 --form 'model="gpt-image-2"' \
 --form 'n=1' \
@@ -420,7 +422,7 @@ curl --location 'http://localhost:8080/v1/images/edits' \
 
 ```bash
 curl --location 'http://localhost:8080/v1/images/edits' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --form 'n=2' \
 --form 'response_format="b64_json"' \
 --form 'image=@"/path/to/source.png"'
@@ -431,7 +433,7 @@ curl --location 'http://localhost:8080/v1/images/edits' \
 ```bash
 curl --location 'http://localhost:8080/v1/images/edits' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "gpt-image-2",
   "n": 1,
@@ -456,7 +458,7 @@ curl --location 'http://localhost:8080/v1/images/edits' \
 ```bash
 curl --location 'http://localhost:8080/v1/audio/speech' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "model": "tts-1",
   "input": "سلام، این یک آزمایش است!",
@@ -476,7 +478,7 @@ curl --location 'http://localhost:8080/v1/audio/speech' \
 
 ```bash
 curl --location 'http://localhost:8080/v1/audio/transcriptions' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --form 'file=@"/path/to/audio.mp3"' \
 --form 'model="whisper-1"' \
 --form 'language="fa"' \
@@ -526,7 +528,7 @@ curl --location 'http://localhost:8080/v1/audio/transcriptions' \
 
 ```bash
 curl --location 'http://localhost:8080/v1/audio/translations' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --form 'file=@"/path/to/audio.mp3"' \
 --form 'model="whisper-1"' \
 --form 'response_format="json"'
@@ -539,7 +541,7 @@ curl --location 'http://localhost:8080/v1/audio/translations' \
 ```bash
 curl --location 'http://localhost:8080/backend-api/conversation' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer access_token' \
+--header 'Authorization: Bearer YOUR_SERVICE_KEY' \
 --data '{
   "action": "next",
   "model": "auto",
