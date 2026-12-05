@@ -1,91 +1,91 @@
-# Aurora 接口文档
+# راهنمای فارسی API اورورا
 
-本文档整理 Aurora 当前支持的接口、鉴权方式和 curl 示例。默认服务地址示例为 `http://你的服务器ip:8080`。
+این راهنما مسیرهای موجود در کد، روش احراز هویت و نمونه‌های curl را توضیح می‌دهد. در نمونه‌ها `http://localhost:8080` را با نشانی سرور خود جایگزین کنید.
 
-## 鉴权
+## احراز هویت
 
-受保护的 `/v1/*` 和 `/backend-api/conversation` 接口需要请求头：
+برای مسیرهای محافظت‌شدهٔ `/v1/*` و `/backend-api/conversation` سرآیند زیر را بفرستید:
 
 ```text
-Authorization: Bearer <AccessToken 或 RefreshToken>
+Authorization: Bearer <توکن یا کلید سرویس>
 ```
 
-鉴权值可以是：
+مقدار احراز هویت بسته به تنظیم سرویس می‌تواند یکی از موارد زیر باشد:
 
-- 在环境变量 `Authorization` 中配置的服务访问 key。
-- ChatGPT `access_token`，通常以 `eyJhbGciOiJSUzI1NiI` 开头。
-- UUID 形式的免费 device id，仅适合普通聊天，不支持文件、图片、TTS 等需要登录账号的能力。
+- کلید دسترسی تعیین‌شده در متغیر محیطی `Authorization`.
+- توکن دسترسی ChatGPT؛ توکن JWT معمولاً با `eyJhbGciOiJSUzI1NiI` آغاز می‌شود.
+- شناسهٔ دستگاه با قالب UUID برای حساب ناشناس؛ این نوع حساب فقط برای گفت‌وگوی محدود مناسب است و از فایل، تصویر، TTS و امکانات نیازمند ورود پشتیبانی نمی‌کند.
 
-文件上传、文件问答、图片生成和 TTS 需要真实 ChatGPT `access_token`。你可以把多个 access token 一行一个放在项目根目录 `access_tokens.txt`，服务会轮询使用；也可以在请求头中直接传入临时 access token。
+بارگذاری و پرسش از فایل، ساخت تصویر و TTS به توکن دسترسی معتبر حساب واردشده نیاز دارند. می‌توانید توکن‌ها را هر کدام در یک خط از `access_tokens.txt` قرار دهید تا سرویس از مجموعهٔ حساب‌ها استفاده کند، یا توکن بیرونی را همراه درخواست بفرستید. در صورت تنظیم کلید سرویس، نخست کلید و سپس توکن بیرونی را با یک فاصله در سرآیند بگذارید.
 
-## Token 接口
-如果有team账号，可以传入 ChatGPT-Account-ID，使用 Team 工作区：
+## مسیرهای دریافت توکن
+برای حساب دارای فضای کاری تیمی می‌توان شناسهٔ `ChatGPT-Account-ID` را در قالب پشتیبانی‌شدهٔ سرآیند ارسال کرد:
 
-Authorization 传入 ChatGPT-Account-ID值
+شناسهٔ فضای کاری را فقط در صورت نیاز و داشتن دسترسی معتبر بفرستید.
 
-Authorization: Bearer <AccessToken 或 RefreshToken>,<ChatGPT-Account-ID> 如果没有传入ChatGPT-Account-ID就不使用team
+`Authorization: Bearer <توکن>,<ChatGPT-Account-ID>`؛ اگر شناسه را نفرستید، فضای کاری تیمی انتخاب نمی‌شود.
 
-### refresh_token 换 access_token
+### تبدیل `refresh_token` به `access_token`
 
 ```bash
-curl --location 'http://你的服务器ip:8080/auth/refresh' \
+curl --location 'http://localhost:8080/auth/refresh' \
 --header 'Content-Type: application/json' \
 --data '{
-  "refresh_token": "你的 refresh_token"
+  "refresh_token": "YOUR_REFRESH_TOKEN"
 }'
 ```
 
-### session_token 换 access_token
+### تبدیل `session_token` به `access_token`
 
 ```bash
-curl --location 'http://你的服务器ip:8080/auth/session' \
+curl --location 'http://localhost:8080/auth/session' \
 --header 'Content-Type: application/json' \
 --data '{
-  "session_token": "你的 __Secure-next-auth.session-token"
+  "session_token": "YOUR_SESSION_TOKEN"
 }'
 ```
 
-返回中包含 `access_token`，`/auth/session` 还会返回可用的 `session_token`。
+پاسخ شامل `access_token` است؛ `/auth/session` همچنین `session_token` معتبر را برمی‌گرداند.
 
 ## Chat Completions
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
+curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "auto",
   "messages": [
-    {"role": "user", "content": "Say this is a test!"}
+    {"role": "user", "content": "سلام، این یک آزمایش است!"}
   ],
   "stream": true
 }'
 ```
 
-## 工具调用 (Tool Calling)
+## فراخوانی ابزارها
 
-ChatGPT Web 不原生支持 OpenAI 的 function calling。Aurora 通过文本协议 `<tool_call>{...}</tool_call>` 模拟该能力：请求里声明 `tools` 字段时，Aurora 自动在 system prompt 中注入调用约定，解析模型输出中的 `<tool_call>` 块并转换为标准 OpenAI 格式的 `tool_calls`。
+نسخهٔ وب ChatGPT فراخوانی تابع به قالب OpenAI را به صورت بومی ارائه نمی‌کند. اورورا با قرارداد متنی `<tool_call>{...}</tool_call>` این رفتار را شبیه‌سازی می‌کند: با دریافت `tools`، دستور قالب را به پیام راهنما می‌افزاید و خروجی مدل را به `tool_calls` تبدیل می‌کند. اجرای تابع بر عهدهٔ برنامهٔ درخواست‌کننده است.
 
-### 声明工具并发起调用
+### تعریف ابزار و ارسال درخواست
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
+curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "auto",
   "messages": [
-    {"role": "user", "content": "列出当前目录的文件"}
+    {"role": "user", "content": "فایل‌های پوشهٔ جاری را فهرست کن"}
   ],
   "tools": [{
     "type": "function",
     "function": {
       "name": "bash",
-      "description": "执行 shell 命令并返回输出",
+      "description": "دستور شل را اجرا کن و خروجی را برگردان",
       "parameters": {
         "type": "object",
         "properties": {
-          "command": {"type": "string", "description": "要执行的命令"}
+          "command": {"type": "string", "description": "دستوری که باید اجرا شود"}
         },
         "required": ["command"]
       }
@@ -94,7 +94,7 @@ curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
 }'
 ```
 
-当模型决定调用工具时,Aurora 返回的响应 `finish_reason` 为 `tool_calls`,并在 `choices[0].message.tool_calls` 中列出调用：
+اگر مدل ابزار بخواهد، مقدار `finish_reason` برابر `tool_calls` و فهرست فراخوانی‌ها در `choices[0].message.tool_calls` خواهد بود:
 
 ```json
 {
@@ -121,18 +121,18 @@ curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
 }
 ```
 
-### 把工具执行结果回传给模型
+### بازگرداندن نتیجهٔ ابزار به مدل
 
-由客户端(本服务**不**执行工具)执行 `bash` 命令,得到结果,再发起新一轮请求,把结果以 `role: tool` 消息回传:
+برنامهٔ درخواست‌کننده دستور `bash` را اجرا می‌کند؛ **این سرویس دستور را اجرا نمی‌کند**. سپس نتیجه در پیام دارای `role: tool` به درخواست بعدی افزوده می‌شود:
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
+curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "auto",
   "messages": [
-    {"role": "user", "content": "列出当前目录的文件"},
+    {"role": "user", "content": "فایل‌های پوشهٔ جاری را فهرست کن"},
     {"role": "assistant", "content": null, "tool_calls": [{
       "id": "call_a1b2c3d4",
       "type": "function",
@@ -144,23 +144,23 @@ curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
     "type": "function",
     "function": {
       "name": "bash",
-      "description": "执行 shell 命令并返回输出",
+      "description": "دستور شل را اجرا کن و خروجی را برگردان",
       "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}
     }
   }]
 }'
 ```
 
-模型在收到工具结果后会给出最终文字答案,`finish_reason` 为 `stop`。
+پس از دریافت نتیجه، مدل می‌تواند پاسخ متنی نهایی با `finish_reason: stop` برگرداند.
 
 ### tool_choice
 
-通过 `tool_choice` 字段控制工具调用行为,接受以下值:
+رفتار فراخوانی ابزار با `tool_choice` کنترل می‌شود:
 
-- `"auto"`(默认):模型自行决定是否调用
-- `"none"`:禁止调用工具
-- `"any"`:强制至少调用一个工具
-- `{"type":"function","function":{"name":"bash"}}`:强制调用指定工具
+- `"auto"`(پیش‌فرض):مدل دربارهٔ فراخوانی تصمیم می‌گیرد
+- `"none"`:فراخوانی ابزار ممنوع است
+- `"any"`:دست‌کم یک ابزار باید فراخوانی شود
+- `{"type":"function","function":{"name":"bash"}}`:ابزار مشخص‌شده باید فراخوانی شود
 
 ```json
 {
@@ -169,46 +169,46 @@ curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
 }
 ```
 
-### 环境变量
+### متغیرهای محیطی
 
-| 变量 | 默认值 | 说明 |
+| متغیر | پیش‌فرض | توضیح |
 |---|---|---|
-| `TOOL_CALLING_ENABLED` | `true` | 设为 `false` 时忽略请求中的 `tools` 字段,关闭模拟 |
-| `REFUSAL_RETRIES` | `3` | 模型陷入"sandbox 隔离"拒绝循环时的最大重试次数 |
-| `DEBUG_TOOL_LOG` | _(空)_ | 设为文件路径,记录每次工具解析的输入文本与解析结果(调试用) |
+| `TOOL_CALLING_ENABLED` | `true` | با `false`، فیلد `tools` نادیده گرفته و شبیه‌سازی غیرفعال می‌شود |
+| `REFUSAL_RETRIES` | `3` | حداکثر تلاش مجدد هنگام امتناع مدل در حالت ابزار |
+| `DEBUG_TOOL_LOG` | _(خالی)_ | با تعیین مسیر فایل، متن و نتیجهٔ پردازش ابزار برای اشکال‌زدایی ثبت می‌شود |
 
-### 限制
+### محدودیت‌ها
 
-- **强制非流式**:工具调用模式会强制 `stream=false`(需要完整响应才能识别 sandbox 拒绝并重试)。客户端即使传 `stream: true` 也只会拿到单次 ChatCompletion。
-- **不在服务端执行工具**:Aurora 只做协议转换,工具的实际执行完全由客户端负责。
-- **仅解析首个拒绝**:当前实现不会处理"工具执行失败 → 重试"循环;若需重试,由客户端再次发起完整对话。
+- **خروجی غیرجریانی:** حالت ابزار برای تشخیص امتناع و تلاش مجدد به پاسخ کامل نیاز دارد و `stream=false` را تحمیل می‌کند. حتی با درخواست `stream: true`، یک پاسخ ChatCompletion دریافت می‌شود.
+- **بدون اجرای ابزار در سرور:** اورورا فقط قالب را تبدیل می‌کند؛ اجرای ابزار با برنامهٔ درخواست‌کننده است.
+- **تلاش مجدد ابزار:** پیاده‌سازی فعلی چرخهٔ «شکست اجرای ابزار و تلاش مجدد» را مدیریت نمی‌کند؛ برنامهٔ درخواست‌کننده باید گفت‌وگو را دوباره ارسال کند.
 
 ## Responses API
 
-`/v1/responses` 支持与 Chat Completions 相同的工具调用模拟，并使用 Responses API 的扁平 `tools` 结构、`function_call` 输出项和 `function_call_output` 回传项。Codex CLI 可通过 `previous_response_id` 继续工具调用链。
+`/v1/responses` همان شبیه‌سازی ابزار را با ساختار تخت `tools`، خروجی `function_call` و بازگشت `function_call_output` پشتیبانی می‌کند. ادامهٔ زنجیره با `previous_response_id` انجام می‌شود.
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/responses' \
+curl --location 'http://localhost:8080/v1/responses' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "auto",
-  "instructions": "用简洁中文回答。",
-  "input": "总结一下 Aurora 支持哪些接口。",
+  "instructions": "کوتاه و به فارسی پاسخ بده.",
+  "input": "مسیرهای پشتیبانی‌شدهٔ اورورا را خلاصه کن.",
   "stream": false
 }'
 ```
 
-### Responses 工具调用
+### ابزارها در Responses
 
 ```json
 {
   "model": "gpt-5",
-  "input": "读取 README.md",
+  "input": "فایل README.md را بخوان",
   "tools": [{
     "type": "function",
     "name": "read_file",
-    "description": "读取文件",
+    "description": "خواندن فایل",
     "parameters": {
       "type": "object",
       "properties": {"path": {"type": "string"}},
@@ -220,7 +220,7 @@ curl --location 'http://你的服务器ip:8080/v1/responses' \
 }
 ```
 
-工具调用以 `output[].type = "function_call"` 返回。执行工具后，把结果作为下一次请求的 `input`，并携带上一响应的 `id`：
+فراخوانی ابزار در `output[].type = "function_call"` برمی‌گردد. پس از اجرای آن، نتیجه را در `input` درخواست بعدی همراه شناسهٔ پاسخ قبلی بفرستید:
 
 ```json
 {
@@ -229,18 +229,18 @@ curl --location 'http://你的服务器ip:8080/v1/responses' \
   "input": [{
     "type": "function_call_output",
     "call_id": "call_...",
-    "output": "文件内容"
+    "output": "محتوای فایل"
   }],
   "tools": [{"type": "function", "name": "read_file", "parameters": {"type": "object"}}],
   "stream": true
 }
 ```
 
-流式工具调用事件顺序为 `response.created` → `response.output_item.added` → `response.function_call_arguments.delta` → `response.function_call_arguments.done` → `response.output_item.done` → `response.completed`。
+ترتیب رویدادهای جریانی ابزار چنین است: `response.created` → `response.output_item.added` → `response.function_call_arguments.delta` → `response.function_call_arguments.done` → `response.output_item.done` → `response.completed`.
 
-### Responses 流式事件序列
+### ترتیب رویدادهای جریانی Responses
 
-开启 `stream: true` 后，服务端以 SSE 返回以下事件：
+با `stream: true` سرور رویدادهای SSE زیر را برمی‌گرداند:
 
 ```
 event: response.created
@@ -249,7 +249,7 @@ data: {"type":"response.created","response":{...,"status":"in_progress"}}
 event: response.output_item.added
 data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning",...}}
 
-event: response.reasoning_text.delta     ← 思维链（仅思考模型）
+event: response.reasoning_text.delta     ← متن استدلال، فقط در مدل‌های دارای این خروجی
 data: {"type":"response.reasoning_text.delta","delta":"..."}
 
 event: response.output_item.added
@@ -268,15 +268,15 @@ event: response.completed
 data: {"type":"response.completed","response":{...,"usage":{...}}}
 ```
 
-### Responses 参数
+### پارامترهای Responses
 
-| 参数 | 类型 | 说明 |
+| پارامتر | نوع | توضیح |
 |---|---|---|
-| `reasoning.effort` | string | 思考强度：`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，映射到 ChatGPT 上游的 `low` / `medium` / `high` |
-| `store` | bool | 是否存储响应（默认 false） |
-| `stream_options` | object | 流式选项 |
+| `reasoning.effort` | string | سطح استدلال:`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`، به مقادیر سرویس بالادستی نگاشت می‌شود: `low` / `medium` / `high` |
+| `store` | bool | ذخیرهٔ پاسخ؛ پیش‌فرض `false` |
+| `stream_options` | object | گزینه‌های پاسخ جریانی |
 
-### Usage 响应字段
+### فیلدهای مصرف توکن
 
 ```json
 {
@@ -290,51 +290,51 @@ data: {"type":"response.completed","response":{...,"usage":{...}}}
 }
 ```
 
-注意：`cached_tokens` / `cache_write_tokens` 为**模拟值**（按文本指纹 + 5 分钟 TTL），ChatGPT 上游不返回真实缓存数据。
+توجه: `cached_tokens` و `cache_write_tokens` **مقادیر شبیه‌سازی‌شده** بر اساس اثرانگشت متن و اعتبار پنج‌دقیقه‌ای هستند؛ سرویس بالادستی آمار واقعی کش را برنمی‌گرداند.
 
-### 响应耗时信息
+### زمان‌بندی پاسخ
 
-流式 `response.completed` 事件附带耗时字段：
+رویداد جریانی `response.completed` فیلدهای زمانی زیر را دارد:
 
-- `ms_since_start`：请求开始到完成的毫秒数
-- `ms_ttft`：请求开始到首个 output_text delta 的毫秒数（首字延迟）
+- `ms_since_start`: مدت از آغاز تا پایان درخواست بر حسب میلی‌ثانیه
+- `ms_ttft`: مدت تا نخستین قطعهٔ متن خروجی بر حسب میلی‌ثانیه
 
-## 模型列表
+## فهرست مدل‌ها
 
-`GET /v1/models` 每次请求 ChatGPT 的 `/backend-api/models`，将上游 `models[].slug` 映射为 OpenAI 格式的 `data[].id`，按上游顺序去重并忽略空 slug，不再返回硬编码模型列表。
+`GET /v1/models` در هر درخواست، فهرست را از `/backend-api/models` دریافت می‌کند و `models[].slug` را به `data[].id` تبدیل می‌کند؛ شناسه‌های تکراری یا خالی حذف می‌شوند. فهرست ثابت در کد استفاده نمی‌شود.
 
-- 使用服务密钥时，从账号池选择可用的登录账号（free 优先，其次 puid）；匿名 UUID 账号不支持此接口。
-- 外部 access_token 沿用 `ENABLE_EXTERNAL_TOKEN` 配置；工作区可通过 `ChatGPT-Account-ID` 指定。配置了服务密钥时，外部 token 的请求头为 `Authorization: Bearer 服务密钥 access_token`。
-- 列表取决于本次选中的账号、订阅和工作区，账号池轮询可能返回不同列表。
-- `object` 为 `model`，`owned_by` 为 `openai`；上游不提供创建时间，因此 `created` 固定为 `0`（未知）。
-- 上游 HTTP 错误返回对应错误状态；网络异常或无效响应返回 `502`，没有登录账号返回 `401`。不会用旧静态列表兜底。
+- هنگام استفاده از کلید سرویس، حساب واردشدهٔ در دسترس از مجموعه انتخاب می‌شود؛ حساب UUID ناشناس از این مسیر پشتیبانی نمی‌کند.
+- توکن بیرونی تابع تنظیم `ENABLE_EXTERNAL_TOKEN` است. در صورت داشتن دسترسی می‌توان فضای کاری را با `ChatGPT-Account-ID` انتخاب کرد. اگر کلید سرویس تنظیم شده باشد، شکل سرآیند توکن بیرونی `Authorization: Bearer SERVICE_KEY ACCESS_TOKEN` است.
+- فهرست به حساب انتخاب‌شده، اشتراک و فضای کاری بستگی دارد؛ گردش میان حساب‌ها ممکن است فهرست‌های متفاوتی بدهد.
+- `object` مقدار `model` و `owned_by` مقدار `openai` دارد؛ چون زمان ساخت از بالادستی نمی‌رسد، `created` برابر `0` است.
+- خطای HTTP بالادستی با وضعیت مربوط برمی‌گردد؛ خطای شبکه یا پاسخ نامعتبر `502` و نبود حساب واردشده `401` برمی‌گرداند. فهرست ثابت جایگزین نمی‌شود.
 
-响应示例（模型 ID 仅为示意）：
+نمونهٔ پاسخ؛ شناسهٔ مدل صرفاً نمایشی است:
 
 ```json
 {"object":"list","data":[{"id":"upstream-model-slug","object":"model","created":0,"owned_by":"openai"}]}
 ```
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/models' \
+curl --location 'http://localhost:8080/v1/models' \
 --header 'Authorization: Bearer access_token'
 ```
 
-## 文件上传和文件问答
+## بارگذاری و پرسش از فایل
 
-上传文件：
+بارگذاری فایل:
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/files' \
+curl --location 'http://localhost:8080/v1/files' \
 --header 'Authorization: Bearer access_token' \
 --form 'purpose="assistants"' \
 --form 'file=@"/path/to/test.pdf"'
 ```
 
-使用返回的 `id` 或 `file_id` 继续问答：
+برای پرسش بعدی از `id` یا `file_id` دریافتی استفاده کنید:
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
+curl --location 'http://localhost:8080/v1/chat/completions' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
@@ -343,39 +343,39 @@ curl --location 'http://你的服务器ip:8080/v1/chat/completions' \
     "role": "user",
     "content": [
       {"type": "input_file", "file_id": "file-xxx"},
-      {"type": "text", "text": "总结这个文件"}
+      {"type": "text", "text": "این فایل را خلاصه کن"}
     ]
   }],
   "stream": false
 }'
 ```
 
-## 图片生成
+## ساخت تصویر
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/images/generations' \
+curl --location 'http://localhost:8080/v1/images/generations' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "gpt-image-2",
-  "prompt": "A cute orange cat wearing sunglasses, digital art",
+  "prompt": "یک گربهٔ نارنجی با عینک آفتابی، هنر دیجیتال",
   "n": 1,
   "size": "1024x1024",
   "response_format": "url"
 }'
 ```
 
-如需返回 base64，将 `response_format` 改为 `b64_json`。如果不传 `response_format`，默认返回 `b64_json`。
+برای خروجی base64 مقدار `response_format` را `b64_json` بگذارید. اگر آن را نفرستید، پیش‌فرض `b64_json` است.
 
-### 流式返回 (SSE)
+### خروجی جریانی SSE
 
-`/v1/images/generations` 和 `/v1/images/edits` 均支持 SSE 流式返回。开启方式（任一即可）：
+مسیرهای ساخت و ویرایش تصویر از خروجی جریانی SSE پشتیبانی می‌کنند. یکی از روش‌های زیر را به کار ببرید:
 
-- JSON body 传 `"stream": true`
-- 查询参数 `?stream=true`
-- multipart/form-data 传 `stream=true`
+- در بدنهٔ JSON بفرستید: `"stream": true`
+- پارامتر نشانی: `?stream=true`
+- در دادهٔ فرم بفرستید: `stream=true`
 
-返回的事件序列：
+ترتیب رویدادها:
 
 ```
 event: image.generation.chunk
@@ -390,46 +390,46 @@ data: {"object":"image.generation.completed","data":[{...}]}
 data: [DONE]
 ```
 
-错误时返回 `image.generation.error` 事件并立即以 `data: [DONE]` 结束流。
+هنگام خطا، رویداد `image.generation.error` و سپس `data: [DONE]` فرستاده می‌شود.
 
-## 改图 / 图生图
+## ویرایش و ساخت تصویر مشابه
 
-`/v1/images/edits` 同时承担两个能力：
+`/v1/images/edits` دو کاربرد دارد:
 
-- **改图（image edit）**：传 `prompt` + 源图，按 prompt 指示修改源图。
-- **图生图（variation）**：不传 `prompt` 时，服务自动注入默认指令 `Generate a variation of the provided image(s). Return only the generated image, not a text description.`，生成与源图相似的新图。
+- **ویرایش:** تصویر مرجع و `prompt` را بفرستید تا تصویر طبق دستور تغییر کند.
+- **ساخت تصویر مشابه:** اگر `prompt` نباشد، سرویس یک دستور پیش‌فرض انگلیسی به بالادستی می‌فرستد تا تصویر مشابه تولید شود. این دستور بخشی از رفتار برنامه است و ترجمهٔ مستندات آن را تغییر نمی‌دهد.
 
-源图可以传多张，模型会综合多张参考图理解后再生成。源图的提供方式：
+می‌توان چند تصویر مرجع فرستاد. قالب‌های ورودی پشتیبانی‌شده:
 
-- `multipart/form-data`：`image` / `image[]` / `images` / `images[]` / `image_url`（文本字段，URL 或 `data:` URL）
-- `application/json`：`image_url` 字符串 / `{ "url": "..." }` 对象；`images` 数组；`image` 字段；以及 **Responses API 风格** 的 `input` / `content` / `messages`，里面含 `type: "input_image"` + `image_url`，`type: "input_text"` + `text` 会被合并成 prompt
+- `multipart/form-data`: فیلدهای `image`، `image[]`، `images`، `images[]` یا `image_url` (شامل URL یا نشانی `data:`).
+- `application/json`: فیلد `image_url` به صورت رشته یا شیء `{ "url": "..." }`؛ آرایهٔ `images` یا فیلد `image`. قالب `input`، `content` یا `messages` در Responses نیز پذیرفته می‌شود؛ `input_image` تصویر را معرفی می‌کند و `input_text` به متن راهنما افزوده می‌شود.
 
-### 改图示例
+### نمونهٔ ویرایش تصویر
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/images/edits' \
+curl --location 'http://localhost:8080/v1/images/edits' \
 --header 'Authorization: Bearer access_token' \
---form 'prompt="把猫改成柴犬"' \
+--form 'prompt="گربه را به سگ شیبا تبدیل کن"' \
 --form 'model="gpt-image-2"' \
 --form 'n=1' \
 --form 'response_format="url"' \
 --form 'image=@"/path/to/cat.png"'
 ```
 
-### 图生图（变体）示例
+### نمونهٔ ساخت تصویر مشابه
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/images/edits' \
+curl --location 'http://localhost:8080/v1/images/edits' \
 --header 'Authorization: Bearer access_token' \
 --form 'n=2' \
 --form 'response_format="b64_json"' \
 --form 'image=@"/path/to/source.png"'
 ```
 
-### Responses API 风格：多张参考图
+### چند تصویر مرجع با قالب Responses
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/images/edits' \
+curl --location 'http://localhost:8080/v1/images/edits' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
@@ -440,7 +440,7 @@ curl --location 'http://你的服务器ip:8080/v1/images/edits' \
     {
       "role": "user",
       "content": [
-        {"type": "input_text", "text": "把第一张图的人物放进第二张图的场景里"},
+        {"type": "input_text", "text": "شخصیت تصویر اول را در صحنهٔ تصویر دوم قرار بده"},
         {"type": "input_image", "image_url": "https://example.com/character.png"},
         {"type": "input_image", "image_url": "https://example.com/scene.png"}
       ]
@@ -449,95 +449,95 @@ curl --location 'http://你的服务器ip:8080/v1/images/edits' \
 }'
 ```
 
-返回结构同 `/v1/images/generations`：`{ "created": 0, "data": [{ "b64_json": "...", "revised_prompt": "..." }] }`，如使用 `response_format: "url"` 则 `b64_json` 替换为 `url`。
+ساختار پاسخ مانند `/v1/images/generations` است: `{ "created": 0, "data": [{ "b64_json": "...", "revised_prompt": "..." }] }`، با `response_format: "url"` فیلد `url` جای `b64_json` قرار می‌گیرد.
 
-## TTS 语音合成
+## تبدیل متن به گفتار
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/audio/speech' \
+curl --location 'http://localhost:8080/v1/audio/speech' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
   "model": "tts-1",
-  "input": "Hello, this is a test!",
+  "input": "سلام، این یک آزمایش است!",
   "voice": "alloy",
   "response_format": "mp3"
 }' \
 --output speech.mp3
 ```
 
-支持的 voice 映射包括 `alloy`、`ash`、`coral`、`echo`、`fable`、`onyx`、`nova`、`sage`、`shimmer`。支持的 `response_format` 包括 `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`，其中部分格式会由上游以 AAC 形式返回。
+صداهای پشتیبانی‌شده شامل `alloy`، `ash`، `coral`، `echo`، `fable`، `onyx`، `nova`، `sage` و `shimmer` هستند. قالب‌های خروجی `mp3`، `opus`، `aac`، `flac`، `wav` و `pcm` هستند؛ بالادستی ممکن است بعضی قالب‌ها را در عمل به صورت AAC برگرداند.
 
-## 语音转文字 (Audio Transcriptions)
+## پیاده‌سازی گفتار
 
-将音频文件转写为文字。与 OpenAI 官方 `/v1/audio/transcriptions` 兼容。
+فایل صوتی را به متن تبدیل می‌کند و شکل درخواست آن با `/v1/audio/transcriptions` سازگار طراحی شده است.
 
-### 请求
+### درخواست
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/audio/transcriptions' \
+curl --location 'http://localhost:8080/v1/audio/transcriptions' \
 --header 'Authorization: Bearer access_token' \
 --form 'file=@"/path/to/audio.mp3"' \
 --form 'model="whisper-1"' \
---form 'language="zh"' \
+--form 'language="fa"' \
 --form 'response_format="json"'
 ```
 
-| 参数 | 类型 | 默认值 | 说明 |
+| پارامتر | نوع | پیش‌فرض | توضیح |
 |---|---|---|---|
-| `file` | file | 必填 | 音频文件(mp3 / wav / m4a / ogg / flac 等,上限 50MB) |
-| `model` | string | `whisper-1` | 模型名 |
-| `language` | string | 可选 | 语言 ISO 代码,如 `zh`、`en` |
-| `prompt` | string | 可选 | 提示文本(最大 1000 字符) |
-| `response_format` | string | `json` | 输出格式:`json` / `text` / `verbose_json` |
-| `temperature` | float | 可选 | 采样温度 |
+| `file` | file | الزامی | فایل صوتی؛ مانند mp3، wav، m4a، ogg یا flac؛ حداکثر ۵۰ مگابایت |
+| `model` | string | `whisper-1` | نام مدل |
+| `language` | string | اختیاری | کد زبان ISO، مانند `fa` یا `en` |
+| `prompt` | string | اختیاری | متن راهنما، حداکثر ۱۰۰۰ نویسه |
+| `response_format` | string | `json` | قالب خروجی:`json` / `text` / `verbose_json` |
+| `temperature` | float | اختیاری | دمای نمونه‌گیری |
 
-### 响应
+### پاسخ
 
-`response_format=json`(默认):
+`response_format=json`(پیش‌فرض):
 ```json
 {
-  "text": "转写后的文字内容"
+  "text": "متن پیاده‌شده"
 }
 ```
 
 `response_format=text`:
 ```
-plain text content
+متن سادهٔ پیاده‌شده
 ```
 
 `response_format=verbose_json`:
 ```json
 {
   "task": "transcribe",
-  "language": "zh",
+  "language": "fa",
   "duration": 0,
-  "text": "转写后的文字内容",
+  "text": "متن پیاده‌شده",
   "segments": [],
   "words": []
 }
 ```
 
-> **注意:**`srt` 和 `vtt` 格式暂不支持(ChatGPT 后端不返回时间戳信息)。
+> **توجه:** قالب‌های `srt` و `vtt` فعلاً پشتیبانی نمی‌شوند؛ بالادستی زمان‌بندی لازم را برنمی‌گرداند.
 
-## 音频翻译 (Audio Translations)
+## ترجمهٔ صوت
 
-将音频文件翻译为英文。与 OpenAI 官方 `/v1/audio/translations` 兼容。
+فایل صوتی را به انگلیسی ترجمه می‌کند و شکل درخواست آن با `/v1/audio/translations` سازگار طراحی شده است.
 
 ```bash
-curl --location 'http://你的服务器ip:8080/v1/audio/translations' \
+curl --location 'http://localhost:8080/v1/audio/translations' \
 --header 'Authorization: Bearer access_token' \
 --form 'file=@"/path/to/audio.mp3"' \
 --form 'model="whisper-1"' \
 --form 'response_format="json"'
 ```
 
-参数与 Transcriptions 相同，但不接受 `language` 参数。
+پارامترها مانند پیاده‌سازی گفتارند، ولی `language` پذیرفته نمی‌شود.
 
-## 原始 ChatGPT Conversation 透传
+## عبور درخواست خام گفت‌وگو
 
 ```bash
-curl --location 'http://你的服务器ip:8080/backend-api/conversation' \
+curl --location 'http://localhost:8080/backend-api/conversation' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer access_token' \
 --data '{
@@ -554,10 +554,10 @@ curl --location 'http://你的服务器ip:8080/backend-api/conversation' \
 }'
 ```
 
-## 注意事项
+## نکات و محدودیت‌ها
 
-- 插件模型和 `gpt-4-plugins` 已移除，不再支持 ChatGPT Plugins。
-- 图片、TTS、文件能力依赖登录态 access token，免费 UUID 账号不可用。
-- **免费 UUID 账号（`FREE_ACCOUNTS=true`）不支持流式输出**。ChatGPT 无登录模式的流式对话走 WebSocket（`/celsius/ws/user`），该端点需要 `Authorization` header，免费账号没有 access token 会返回 401。客户端传 `stream: true` 时会自动降级为非流式返回。
-- `STREAM_MODE=false` 时会强制关闭 Chat Completions 流式返回。
-- 本项目是 ChatGPT Web 能力转换服务，接口形状尽量兼容 OpenAI API，但并非 OpenAI 官方服务。
+- مدل‌های افزونه‌ای و `gpt-4-plugins` حذف شده‌اند و افزونه‌های قدیمی ChatGPT پشتیبانی نمی‌شوند.
+- تصویر، TTS و فایل به توکن دسترسی حساب واردشده نیاز دارند؛ حساب UUID ناشناس کافی نیست.
+- **حساب UUID ناشناس خروجی جریانی ندارد.** مسیر WebSocket مربوط به گفت‌وگوی جریانی به توکن دسترسی نیاز دارد و حساب ناشناس با خطای ۴۰۱ روبه‌رو می‌شود؛ بنابراین درخواست `stream: true` برای آن به پاسخ غیرجریانی تبدیل می‌شود.
+- `STREAM_MODE=false` خروجی جریانی Chat Completions را غیرفعال می‌کند.
+- این پروژه واسط غیررسمی قابلیت‌های وب ChatGPT است و تلاش می‌کند قالب API اوپن‌ای‌آی را رعایت کند، اما سرویس رسمی OpenAI نیست.

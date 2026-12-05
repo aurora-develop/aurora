@@ -1,171 +1,167 @@
-# AURORA
+# Aurora | راهنمای جامع فارسی
 
-[English README](https://github.com/aurora-develop/aurora/blob/main/README_EN.md)
+اورورا یک سرویس نوشته‌شده با Go است که برخی قابلیت‌های پشت‌صحنهٔ نسخهٔ وب ChatGPT را در قالب مسیرهایی شبیه API اوپن‌ای‌آی ارائه می‌کند. این مخزن، فورک فارسی [پروژهٔ اصلی Aurora](https://github.com/aurora-develop/aurora) است. سازگاری آن با API رسمی کامل و تضمین‌شده نیست؛ عملکرد مسیرها به حساب، دسترسی، محدودیت‌ها و تغییرات سرویس بالادستی بستگی دارد.
 
-Aurora 将 ChatGPT Web 后端能力转换为类 OpenAI API，支持聊天、Responses、文件问答、图片生成、图片变体、语音转文字、文字转语音、模型列表，以及通过 `refresh_token` / `session_token` 获取可用的 ChatGPT `access_token`。
+> فارسی‌سازی راهنما به معنی تغییر رفتار برنامه یا افزودن قابلیت تازه نیست. پیش از استفادهٔ عملی، مسیرهای مورد نیازتان را با حساب و محیط خود آزمایش کنید.
 
-## 接口文档
+## فهرست
 
-完整接口、鉴权、token 换取和 curl 示例请查看：[API.md](API.md)
+- [امکانات و مسیرها](#امکانات-و-مسیرها)
+- [شروع سریع](#شروع-سریع)
+- [اجرای مستقیم و Docker](#اجرای-مستقیم-و-docker)
+- [حساب‌ها و احراز هویت](#حسابها-و-احراز-هویت)
+- [تنظیمات محیطی](#تنظیمات-محیطی)
+- [نمونهٔ درخواست‌ها](#نمونهٔ درخواستها)
+- [محدودیت‌ها و امنیت](#محدودیتها-و-امنیت)
 
-## 功能
+## امکانات و مسیرها
 
-- OpenAI 风格的 `/v1/chat/completions`，支持流式和非流式返回，支持 `temperature`/`top_p`/`max_tokens`/`stop`/`reasoning_effort`/`response_format`/`stream_options.include_usage` 等参数。
-- 工具调用 (Tool Calling) 模拟 — ChatGPT Web 不原生支持 function calling，Aurora 通过 `<tool_call>` 文本协议模拟该能力，支持 `tools`/`tool_choice` 字段，自动注入 system prompt 并解析模型输出中的 `<tool_call>` 块为标准 OpenAI 格式的 `tool_calls`。
-- OpenAI 风格的 `/v1/responses`，支持字符串输入、消息数组、`instructions`、流式事件、`previous_response_id` 多轮续接和 Responses 格式 Tool Calling，以及 `reasoning.effort`/`text.query.format`/`temperature` 等参数。
-- `/v1/files` 文件上传，上传后可在聊天或 Responses 请求中携带 `file_id` 做文件问答。
-- `/v1/images/generations` 图片生成，模型列表包含 `gpt-image-2`，支持 SSE 流式返回，支持 URL 或 `b64_json`。
-- `/v1/images/edits` 改图 + `/v1/images/variations` 图生图（变体）。
-- `/v1/audio/speech` 语音合成（TTS），兼容常见 OpenAI voice 和输出格式。
-- `/v1/audio/transcriptions` 语音转文字，支持 mp3/wav/m4a/ogg/flac/webm 格式。
-- `/v1/audio/translations` 音频翻译为英文。
-- `/v1/models` 模型列表接口。
-- `/auth/refresh`：传入 OpenAI `refresh_token` 获取 `access_token`。
-- `/auth/session`：传入 ChatGPT `session_token` 获取新的 `session_token` 和 `access_token`。
-- `/backend-api/conversation` 原始 ChatGPT conversation 请求透传。
+| بخش | مسیر | کاربرد |
+| --- | --- | --- |
+| گفت‌وگو | `POST /v1/chat/completions` | پیام‌ها، پاسخ عادی یا جریانی و پارامترهایی مانند `temperature`، `top_p`، `max_tokens`، `stop` و `reasoning_effort` |
+| پاسخ‌ها | `POST /v1/responses` | ورودی متنی یا ساختاریافته، `instructions`، ادامه با `previous_response_id` و رویدادهای جریانی |
+| ابزارها | در دو مسیر بالا | شبیه‌سازی فراخوانی تابع با قرارداد متنی `<tool_call>`؛ اجرای ابزار با برنامهٔ درخواست‌کننده است |
+| مدل‌ها | `GET /v1/models` | فهرست مدل‌های قابل دسترس برای حساب انتخاب‌شده از سرویس بالادستی |
+| فایل‌ها | `POST /v1/files` | بارگذاری فایل و استفاده از `file_id` در گفت‌وگو یا پاسخ‌ها |
+| تصویر | `POST /v1/images/generations`، `/v1/images/edits`، `/v1/images/variations` | ساخت، ویرایش یا تولید تصویر مشابه؛ پاسخ URL یا `b64_json` |
+| صدا | `POST /v1/audio/speech`، `/v1/audio/transcriptions`، `/v1/audio/translations` | تبدیل متن به گفتار، پیاده‌سازی گفتار و ترجمهٔ صوت به انگلیسی |
+| توکن | `POST /auth/refresh`، `POST /auth/session` | دریافت توکن دسترسی با توکن تازه‌سازی یا نشست معتبر |
+| گفت‌وگوی خام | `POST /backend-api/conversation` | عبور دادن درخواست با قالب گفت‌وگوی نسخهٔ وب ChatGPT |
 
-- 支持 `access_tokens.txt` 账号池、`free_tokens.txt` 免费 UUID 池、`refresh_tokens.txt` OAuth 刷新令牌池、`session_tokens.txt` 会话令牌池、自动生成免费账号、代理池、TLS。
-- **完整账号管理体系**：每个账号拥有独立的 TLS Client、代理 IP、浏览器指纹和 WSS 连接，支持三类型账号（TypeNoAuth / TypeFree / TypePUID），六种生命周期状态。
-- **Token 去重**：通过解析 JWT payload 中的 `chatgpt_account_id` 去重，同一 ChatGPT 账号多次出现不会重复占用池位置。
-- **Capability 能力控制**：10 种按账号类型控制的能力（Chat / Responses / ToolCalling / ImageGenerate / ImageEdit / ImageVariation / TTS / Transcribe / FileUpload / WebSocket），noauth 仅可访问 chat/responses，其余需登录。
-- **后台健康检查**：每 10 分钟自动续期已过期的 `session_token` / `refresh_token` 账号。
-- **外部 access_token 支持**：`ENABLE_EXTERNAL_TOKEN=true` 时接受外部传入的 ChatGPT access_token，自动创建隔离的临时账号（含独立 TLS Client + UA + 代理 + 浏览器指纹），10 分钟无请求自动释放。
-## 部署
+سرویس از مجموعهٔ چند حساب، تشخیص تکراری بودن حساب در توکن JWT، مشخصات اتصال مستقل برای هر حساب، مجموعهٔ پراکسی و بررسی دوره‌ای توکن‌های قابل تمدید پشتیبانی می‌کند. حساب ناشناس مبتنی بر UUID فقط برای قابلیت‌های محدود گفت‌وگو مناسب است؛ فایل، تصویر و صوت به حساب واردشده نیاز دارند. برای جزئیات پارامترها و پاسخ‌ها [راهنمای فارسی API](API.md) را بخوانید.
 
-### 编译部署
+## شروع سریع
+
+پیش‌نیاز اجرای مستقیم، نسخهٔ Go اعلام‌شده در [go.mod](go.mod) است؛ در کد فعلی `1.26.0` تعیین شده است. برای اجرای کانتینری به Docker نیاز دارید. همچنین برای امکانات وابسته به ورود باید توکن حساب معتبر داشته باشید.
 
 ```bash
-git clone https://github.com/aurora-develop/aurora
+git clone https://github.com/ostaddehdari/aurora.git
 cd aurora
-go build -o aurora
-chmod +x ./aurora
+cp env.template .env
+```
+
+فایل `.env` را بررسی کنید. اگر با حساب واردشده کار می‌کنید، `access_tokens.txt` را در ریشهٔ مخزن بسازید و هر `access_token` را در یک خط قرار دهید. مقدار `Authorization` را در `.env` به کلید خصوصی خودتان تغییر دهید. هیچ توکنی را در گیت، لاگ عمومی یا پیام قابل مشاهده برای دیگران منتشر نکنید.
+
+```bash
+go build -o aurora .
 ./aurora
+curl http://localhost:8080/ping
 ```
 
-### Docker 部署
+سرویس به طور پیش‌فرض روی درگاه `8080` گوش می‌دهد. پاسخ `pong` تنها روشن بودن فرایند را نشان می‌دهد؛ اعتبار توکن یا اتصال موفق به ChatGPT را تأیید نمی‌کند.
+
+## اجرای مستقیم و Docker
+
+### اجرای مستقیم
+
+بعد از ساخت فایل‌های حساب و تنظیم `.env`، دستور `go build` بالا را اجرا کنید. در ویندوز می‌توانید خروجی را `aurora.exe` بنامید. اگر `TLS_CERT` و `TLS_KEY` را با هم تعیین کنید، HTTPS داخلی فعال می‌شود؛ در غیر این صورت برای دسترسی عمومی باید TLS را روی پراکسی معکوس خودتان برقرار کنید.
+
+### ساخت تصویر از همین فورک
 
 ```bash
-docker run -d \
-  --name aurora \
-  -p 8080:8080 \
-  -v $(pwd)/access_tokens.txt:/access_tokens.txt:ro \
-  ghcr.io/aurora-develop/aurora:latest
+docker build -t aurora-fa:local .
+docker run -d --name aurora -p 8080:8080 \
+  --env-file .env \
+  --mount type=bind,src="$(pwd)/access_tokens.txt",dst=/access_tokens.txt,readonly \
+  aurora-fa:local
 ```
 
-> 准备 `access_tokens.txt` 到当前目录（一行一个 access_token），通过 `-v` 挂载进容器。其他文件同理：`-v $(pwd)/free_tokens.txt:/free_tokens.txt:ro`、`-v $(pwd)/proxies.txt:/proxies.txt:ro`。
+فایل `access_tokens.txt` باید از قبل وجود داشته باشد. اگر به آن نیاز ندارید، بخش `--mount` را حذف کنید. سایر فایل‌های حساب و پراکسی را هم در صورت نیاز به ریشهٔ کانتینر متصل کنید.
 
-### Docker Compose 部署
+> فایل [docker-compose.yml](docker-compose.yml) و تصویر `ghcr.io/aurora-develop/aurora:latest` به پروژهٔ اصلی اشاره می‌کنند. اجرای آن تصویر الزاماً کد همین فورک را اجرا نمی‌کند. برای اجرای فورک با Compose، تصویر را با `build: .` از کد محلی بسازید. Compose نمونه، متغیرهای `.env` را فقط با تعریف `environment` یا `env_file` به داخل کانتینر می‌برد.
+
+### Compose موجود در مخزن
+
+پس از ساخت `access_tokens.txt`، می‌توانید تصویر بالادستی را مطابق فایل نمونه بالا بیاورید:
 
 ```bash
-mkdir aurora
-cd aurora
-# 1. 准备好 access_tokens.txt（每行一个 token）
-# 2. 将仓库中的 docker-compose.yml 放到当前目录
-# 3. docker-compose.yml 已包含 ./access_tokens.txt 的挂载，按需取消注释 free_tokens.txt 或 proxies.txt
-docker-compose up -d
+docker compose up -d
+docker compose logs -f app
 ```
 
-## 配置
+برای `free_tokens.txt` یا `proxies.txt` باید سطر اتصال مربوط را در Compose فعال کنید.
 
-默认情况无需额外配置。可以通过 `.env`、系统环境变量或同名部署平台环境变量配置：
+## حساب‌ها و احراز هویت
 
-```env
-# 服务监听
-SERVER_HOST=0.0.0.0
-SERVER_PORT=8080
-PORT=8080
+| فایل | محتوای هر خط | کاربرد |
+| --- | --- | --- |
+| `access_tokens.txt` | توکن دسترسی ChatGPT | حساب واردشده؛ این نوع توکن به تنهایی تمدید خودکار ندارد |
+| `refresh_tokens.txt` | توکن تازه‌سازی؛ در صورت نیاز `token:team_id` | دریافت اولیه و تمدید دوره‌ای توکن دسترسی |
+| `session_tokens.txt` | توکن نشست؛ در صورت نیاز `token:team_id` | دریافت و تمدید دوره‌ای توکن دسترسی |
+| `free_tokens.txt` | شناسهٔ دستگاه با قالب UUID | مجموعهٔ حساب‌های ناشناس با امکانات محدود |
+| `proxies.txt` | URL پراکسی همراه درگاه | افزودن پراکسی به مجموعهٔ اتصال |
 
-# 鉴权
-Authorization=your_authorization
+اگر `Authorization` در محیط تنظیم شود، مسیرهای محافظت‌شده به سرآیند `Authorization: Bearer <کلید-سرویس>` نیاز دارند. برای ارائهٔ توکن بیرونی همراه کلید سرویس، میان کلید و توکن یک فاصله بگذارید: `Authorization: Bearer <کلید-سرویس> <access_token>`. در حالت استفاده از مجموعهٔ حساب‌های محلی، معمولاً همان کلید سرویس کافی است. وقتی کلید سرویس تعریف نشده باشد، میان‌افزار فعلی درخواست را از جهت کلید سرویس محدود نمی‌کند؛ سرویس را با این حالت در اینترنت منتشر نکنید.
 
-# 免费账号
-FREE_ACCOUNTS=true
-FREE_ACCOUNTS_NUM=1024
+با `ENABLE_EXTERNAL_TOKEN=true` می‌توان توکن بیرونی را برای ساخت حساب موقت جداگانه فرستاد. در کد فعلی، این مقدار به صورت پیش‌فرض نیز `true` است و حساب‌های موقت پس از بیکاری پاک‌سازی می‌شوند. فهرست مدل‌ها و قابلیت‌های قابل استفاده می‌تواند بر اساس حساب، اشتراک و فضای کاری فرق کند.
 
-# HTTPS
-TLS_CERT=path_to_your_tls_cert
-TLS_KEY=path_to_your_tls_key
+## تنظیمات محیطی
 
-# 代理
-PROXY_URL=your_proxy_url
-http_proxy=
+برای شروع [env.template](env.template) را ببینید. پیش‌فرض‌های ستون زیر از کد خوانده شده‌اند:
 
-# 转发代理（可选，给 backend-api / files 端点单独配置）
-API_REVERSE_PROXY=
-FILES_REVERSE_PROXY=
+| متغیر | پیش‌فرض در کد | کاربرد |
+| --- | --- | --- |
+| `SERVER_HOST` / `SERVER_PORT` | `0.0.0.0` / `8080` | نشانی و درگاه؛ `PORT` در نبود `SERVER_PORT` جایگزین می‌شود |
+| `Authorization` | خالی | کلید دسترسی به مسیرهای محافظت‌شده |
+| `FREE_ACCOUNTS` / `FREE_ACCOUNTS_NUM` | `false` / `1024` | ساخت حساب‌های UUID ناشناس هنگام راه‌اندازی |
+| `ENABLE_EXTERNAL_TOKEN` | `true` | پذیرش توکن بیرونی در درخواست |
+| `TLS_CERT` / `TLS_KEY` | خالی | مسیر گواهی و کلید HTTPS؛ هر دو باید موجود باشند |
+| `PROXY_URL` / `http_proxy` | خالی | پراکسی اصلی و پشتیبان |
+| `API_REVERSE_PROXY` / `FILES_REVERSE_PROXY` | خالی | پراکسی مجزا برای مسیرهای پشت‌صحنه و فایل |
+| `BASE_URL` | `https://chatgpt.com/backend-api` | نشانی پایهٔ بالادستی |
+| `STREAM_MODE` | `true` | کنترل پاسخ جریانی در Chat Completions |
+| `ENABLE_HISTORY` | `false` | نگه‌داشتن زمینهٔ گفت‌وگو در درخواست |
+| `MAX_CONTINUE_COUNT` | `3` | سقف ادامهٔ خودکار پس از توقف به دلیل طول؛ `0` یعنی غیرفعال |
+| `TOOL_CALLING_ENABLED` | `true` | فعال بودن شبیه‌سازی ابزار در صورت وجود `tools` |
+| `REFUSAL_RETRIES` | `3` | شمار تلاش مجدد در حالت امتناع مربوط به ابزار |
+| `DEBUG_TOOL_LOG` | خالی | مسیر ثبت جزئیات اشکال‌زدایی؛ ممکن است دادهٔ حساس ثبت شود |
 
-# 自定义 BASE_URL（默认 https://chatgpt.com/backend-api）
-BASE_URL=
+**تفاوت نمونه و پیش‌فرض:** در `env.template` مقدار `FREE_ACCOUNTS=true` قرار دارد، ولی اگر این متغیر اصلاً تنظیم نشود، پیش‌فرض برنامه `false` است. پیش از کپی کردن فایل نمونه به `.env` آن را آگاهانه انتخاب کنید و مقدار `Authorization` را در محیط عملیاتی خالی رها نکنید.
 
-# 流式响应开关（设为 false 时 Chat Completions 强制返回完整响应）
-STREAM_MODE=true
+## نمونهٔ درخواست‌ها
 
-# 是否在请求中保留历史上下文（设为 true 启用）
-ENABLE_HISTORY=false
+در مثال‌ها `YOUR_SERVICE_KEY` را با کلیدی که در `Authorization` تنظیم کرده‌اید جایگزین کنید.
 
-# 工具调用模拟
-TOOL_CALLING_ENABLED=true
-REFUSAL_RETRIES=3
-# DEBUG_TOOL_LOG=tool_debug.log
+### گفت‌وگوی ساده
 
-# 外部 access_token（接受外部传入的 ChatGPT access_token）
-ENABLE_EXTERNAL_TOKEN=true
+```bash
+curl http://localhost:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer YOUR_SERVICE_KEY' \
+  -d '{"model":"auto","messages":[{"role":"user","content":"سلام! خودت را معرفی کن."}],"stream":false}'
 ```
 
-说明：
+با `stream: true` پاسخ به صورت تدریجی درخواست می‌شود. حساب ناشناس UUID در برخی مسیرها خروجی جریانی ندارد و حالت ابزار می‌تواند پاسخ را به صورت غیرجریانی بازگرداند.
 
-- `SERVER_HOST` / `SERVER_PORT`：服务监听地址和端口。`PORT` 为 `SERVER_PORT` 的 fallback。
-- `Authorization`：服务访问 key。配置后，请求头需携带 `Authorization: Bearer your_authorization`。
-- `FREE_ACCOUNTS`：是否自动生成免费 UUID 账号，默认关闭。
-- `FREE_ACCOUNTS_NUM`：自动生成免费 UUID 账号数量，默认 1024。
-- `TLS_CERT` / `TLS_KEY`：同时配置时启用 HTTPS。
-- `PROXY_URL`：代理池地址。`http_proxy` 为备用代理地址。
-- `API_REVERSE_PROXY` / `FILES_REVERSE_PROXY`：分别给 `/backend-api/*` 和 `/files` 端点单独配置转发代理，不配置时走默认代理。
-- `BASE_URL`：自定义上游 ChatGPT API 地址，默认 `https://chatgpt.com/backend-api`。
-- `STREAM_MODE`：设为 `false` 时强制关闭 Chat Completions 流式返回，默认 `true`。
-- `ENABLE_HISTORY`：设为 `true` 时在请求中保留对话历史上下文。
-- `TOOL_CALLING_ENABLED`：设为 `false` 时忽略请求中的 `tools` 字段，关闭工具调用模拟。
-- `REFUSAL_RETRIES`：模型陷入 "sandbox 拒绝" 循环时的最大重试次数，默认 `3`。
-- `ENABLE_EXTERNAL_TOKEN`：设为 `true` 时接受外部传入的 ChatGPT access_token，自动创建隔离的临时账号（含独立 TLS Client、UA、代理、指纹），10 分钟无请求自动释放。默认 `true`。
-- `DEBUG_TOOL_LOG`：设为文件路径时，将每次工具解析的详细 trace 写入该文件（调试用）。
+### پاسخ‌ها
 
-本地账号文件：
+```bash
+curl http://localhost:8080/v1/responses \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer YOUR_SERVICE_KEY' \
+  -d '{"model":"auto","instructions":"به فارسی پاسخ بده.","input":"Aurora چه کاری انجام می‌دهد؟","stream":false}'
+```
 
-- `access_tokens.txt`：每行一个 ChatGPT `access_token`，用于需要登录账号的能力。
-- `free_tokens.txt`：每行一个 UUID device id，作为免费账号池。
-- `refresh_tokens.txt`：每行一个 OpenAI `refresh_token`（支持 `token:team_id` 格式），启动时自动交换为 `access_token`，过期后自动续期。
-- `session_tokens.txt`：每行一个 ChatGPT `session_token`（支持 `token:team_id` 格式），启动时自动交换为 `access_token`，过期后自动续期。
-- `proxies.txt`：每行一个代理 URL（需要包含端口），与 `PROXY_URL` 一起组成代理池。
-## 项目趋势
+### فهرست مدل‌ها و ساخت تصویر
 
-<div align="center">
+```bash
+curl http://localhost:8080/v1/models -H 'Authorization: Bearer YOUR_SERVICE_KEY'
+curl http://localhost:8080/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer YOUR_SERVICE_KEY' \
+  -d '{"model":"gpt-image-2","prompt":"یک باغ ایرانی در نور صبح","n":1,"response_format":"url"}'
+```
 
-<a href="https://trendshift.io/repositories/9094?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-9094" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/9094" alt="aurora-develop%2Faurora | Trendshift" width="250" height="55"/></a>
+فهرست مدل‌ها به حساب واردشدهٔ قابل استفاده و پاسخ سرویس بالادستی وابسته است. برای نمونه‌های بارگذاری فایل، ویرایش تصویر، تبدیل گفتار، ابزارها و رویدادهای جریانی به [API.md](API.md) بروید.
 
-</div>
+## محدودیت‌ها و امنیت
 
----
-## 注意事项
+- این پروژه سرویس رسمی OpenAI نیست. بعضی پارامترها و فراخوانی ابزار تنها شبیه‌سازی می‌شوند.
+- محتوای درخواست و فایل‌های ارسالی برای پردازش به سرویس بالادستی می‌رسند؛ دربارهٔ داده‌های محرمانه و مجوز استفاده از حساب خود تصمیم آگاهانه بگیرید.
+- توکن دسترسی، توکن نشست و کلید سرویس محرمانه‌اند. آن‌ها را در گیت یا لاگ عمومی قرار ندهید و دسترسی فایل‌ها را محدود کنید.
+- برای انتشار در اینترنت، کلید سرویس، HTTPS و کنترل دسترسی شبکه را تنظیم کنید.
+- `STREAM_MODE=false` خروجی جریانی Chat Completions را به پاسخ کامل تبدیل می‌کند. اجرای واقعی ابزارهایی که مدل درخواست می‌کند بر عهدهٔ برنامهٔ درخواست‌کننده است.
 
-- 图片、TTS、文件能力依赖登录态 access token，免费 UUID 账号不可用。
-- `STREAM_MODE=false` 时会强制关闭 Chat Completions 流式返回。
-- 本项目是 ChatGPT Web 能力转换服务，接口形状尽量兼容 OpenAI API，但并非 OpenAI 官方服务。
+## منابع و مجوز
 
-## 鸣谢
-
-感谢各位大佬的 PR 支持。
-
-## 参考项目
-
-- [ChatGPT-to-API](https://github.com/xqdoo00o/ChatGPT-to-API)
-- [chat2api](https://github.com/aurorax-neo/chat2api)
-
-## License
-
-MIT License
-
-## 友链
-
-- [linux.do](https://linux.do/)
-- [xiaozhou26](https://github.com/xiaozhou26)
-- [aurorax-neo](https://github.com/aurorax-neo)
+این فورک بر اساس [Aurora](https://github.com/aurora-develop/aurora) ساخته شده و مجوز مخزن [MIT](LICENSE) است. پروژه‌های مرجع بالادستی: [ChatGPT-to-API](https://github.com/xqdoo00o/ChatGPT-to-API) و [chat2api](https://github.com/aurorax-neo/chat2api). از مشارکت‌کنندگان پروژهٔ اصلی سپاسگزاریم.
