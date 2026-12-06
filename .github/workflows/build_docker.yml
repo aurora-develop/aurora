@@ -2,19 +2,26 @@ name: Build and publish chatgptclone image
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches:
+      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: chatgptclone-image-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   docker:
+    name: Build and publish GHCR image
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
@@ -31,7 +38,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile
+          file: ./Dockerfile
           platforms: linux/amd64
           push: true
           provenance: false
