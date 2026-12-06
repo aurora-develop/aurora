@@ -16,7 +16,7 @@ services:
       retries: 20
     networks: [private]
   app:
-    build: .
+    image: ${CHATGPTCLONE_IMAGE:-ghcr.io/ostaddehdari/chatgptclone:latest}
     restart: unless-stopped
     depends_on:
       postgres:

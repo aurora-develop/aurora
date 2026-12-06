@@ -1,76 +1,61 @@
 #!/usr/bin/env bash
-# Clone/update the unified fork and run the Go + React + PostgreSQL Docker stack.
-# Usage: bash deploy_chatgptclone_from_github.sh
 set -Eeuo pipefail
 umask 077
 
-REPO_URL="${REPO_URL:-git@github.com:ostaddehdari/chatgptclone.git}"
+REPO_DIR="${DEPLOY_DIR:-/opt/chatgptclone-live}"
 BRANCH="${BRANCH:-main}"
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/chatgptclone-live}"
-EXPECTED_REPO='ostaddehdari/chatgptclone'
-
-fail() { echo "ERROR: $*" >&2; exit 1; }
-log() { printf '\n[chatgptclone / deploy] %s\n' "$*"; }
-for cmd in git docker openssl curl; do command -v "$cmd" >/dev/null 2>&1 || fail "Missing command: $cmd"; done
-docker compose version >/dev/null 2>&1 || fail 'Docker Compose v2 plugin is required'
+REPO_URL='ssh://git@ssh.github.com:443/ostaddehdari/chatgptclone.git'
+fail(){ echo "ERROR: $*" >&2; exit 1; }
+log(){ printf '\n[chatgptclone/deploy] %s\n' "$*"; }
+for c in git docker curl openssl; do command -v "$c" >/dev/null || fail "Missing command: $c"; done
+docker compose version >/dev/null 2>&1 || fail 'Docker Compose v2 is required'
 docker info >/dev/null 2>&1 || fail 'Docker daemon is not available'
-[[ "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || fail 'Invalid BRANCH value'
-[[ "$REPO_URL" =~ github\.com[:/]ostaddehdari/chatgptclone(\.git)?$ ]] || fail "Repository URL must target $EXPECTED_REPO"
 
-if [[ -e "$DEPLOY_DIR" && ! -d "$DEPLOY_DIR/.git" ]]; then
-  fail "Deployment path already exists and is not a Git checkout: $DEPLOY_DIR"
+KEY="$(ssh -G github-ostaddehdari 2>/dev/null | awk '$1=="identityfile" {print $2; exit}')"
+if [[ -n "$KEY" && -f "$KEY" ]]; then
+  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -p 443"
 fi
-if [[ ! -d "$DEPLOY_DIR/.git" ]]; then
-  log "Cloning the $BRANCH branch from GitHub"
-  mkdir -p "$(dirname "$DEPLOY_DIR")"
-  git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$DEPLOY_DIR"
+if [[ ! -d "$REPO_DIR/.git" ]]; then
+  [[ ! -e "$REPO_DIR" ]] || fail "Deployment directory exists but is not a Git checkout: $REPO_DIR"
+  mkdir -p "$(dirname "$REPO_DIR")"
+  log 'Cloning repository'
+  git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$REPO_DIR"
 fi
-cd "$DEPLOY_DIR"
-ORIGIN_URL="$(git config --get remote.origin.url)"
-[[ "$ORIGIN_URL" =~ github\.com[:/]ostaddehdari/chatgptclone(\.git)?$ ]] || fail "Unexpected origin URL: $ORIGIN_URL"
-[[ -z "$(git status --porcelain --untracked-files=all)" ]] || fail 'Deployment Git tree has uncommitted changes. Refusing to overwrite.'
-log 'Updating source from GitHub (fast-forward only)'
+cd "$REPO_DIR"
+git config --local core.sshCommand "${GIT_SSH_COMMAND:-ssh -p 443}"
+[[ -z "$(git status --porcelain --untracked-files=all)" ]] || fail 'Deployment checkout is dirty; refusing to overwrite'
+log 'Updating source from GitHub'
 git fetch origin "$BRANCH"
-if [[ "$(git branch --show-current)" != "$BRANCH" ]]; then
-  git switch "$BRANCH" || fail "Cannot switch to $BRANCH"
-fi
-git merge --ff-only "origin/$BRANCH" || fail 'Local and remote branches diverged. No force/reset performed.'
-
-[[ -f docker-compose.yml && -f Dockerfile && -f scripts/init-env.sh ]] || \
-  fail 'Missing unified-fork Docker assets. Did you push the integrated ZIP first?'
-if [[ ! -f .env ]]; then
-  log 'Creating fresh .env secrets (never printed, never pushed)'
-  sh scripts/init-env.sh
-fi
+git merge --ff-only "origin/$BRANCH"
+[[ -f docker-compose.yml && -f scripts/init-env.sh ]] || fail 'Unified project files are missing'
+if [[ ! -f .env ]]; then log 'Creating first-run secrets'; sh scripts/init-env.sh; fi
 chmod 600 .env
 
-# Show only non-secret deployment settings; never print .env contents.
-WEB_PORT="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
-WEB_PORT="${WEB_PORT:-18082}"
-[[ "$WEB_PORT" =~ ^[0-9]+$ ]] && (( 10#$WEB_PORT > 0 && 10#$WEB_PORT <= 65535 )) || fail 'Invalid WEB_PORT in .env'
-log 'Validating Docker Compose configuration'
-docker compose config -q
-log 'Building the integrated Go + React app image'
-docker compose build app
-log 'Starting app and PostgreSQL (existing pgdata volume is preserved)'
-docker compose up -d --no-build
+# Read optional GHCR credentials without sourcing .env or printing secrets.
+GHCR_USERNAME="$(sed -n 's/^GHCR_USERNAME=//p' .env | tail -n1)"
+GHCR_TOKEN="$(sed -n 's/^GHCR_TOKEN=//p' .env | tail -n1)"
+if [[ -n "$GHCR_USERNAME" && -n "$GHCR_TOKEN" ]]; then
+  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin >/dev/null
+fi
+unset GHCR_TOKEN
 
-log "Checking service health at http://127.0.0.1:$WEB_PORT/healthz"
+if grep -q '^COOKIE_SECURE=' .env; then sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' .env; else printf '\nCOOKIE_SECURE=true\n' >> .env; fi
+chmod 600 .env
+
+log 'Validating Compose configuration'
+docker compose config -q
+log 'Pulling the image built by GitHub Actions (no local Go/npm build)'
+if ! docker compose pull app postgres; then
+  fail 'Image pull failed. Wait for the GitHub Actions image build to succeed. If GHCR package is private, set GHCR_USERNAME and GHCR_TOKEN in this directory .env, or make the package public.'
+fi
+log 'Starting the unified app and PostgreSQL'
+docker compose up -d --no-build
+WEB_PORT="$(sed -n 's/^WEB_PORT=//p' .env | tail -n1)"; WEB_PORT="${WEB_PORT:-18082}"
 READY=0
-for _ in $(seq 1 40); do
-  if curl --fail --silent --show-error --max-time 3 "http://127.0.0.1:$WEB_PORT/healthz" >/dev/null 2>&1; then
-    READY=1
-    break
-  fi
+for _ in $(seq 1 45); do
+  if curl --fail --silent --max-time 3 "http://127.0.0.1:$WEB_PORT/healthz" >/dev/null 2>&1; then READY=1; break; fi
   sleep 2
 done
-
 docker compose ps
-if [[ "$READY" -ne 1 ]]; then
-  echo "Health check failed. Inspect with: cd $DEPLOY_DIR && docker compose logs --tail=80 app" >&2
-  exit 1
-fi
-log "SUCCESS. Local UI: http://127.0.0.1:$WEB_PORT/"
-echo "Source revision: $(git rev-parse --short HEAD)"
-echo 'Note: The app is bound to 127.0.0.1 only; publish through your own HTTPS reverse proxy when ready.'
-echo 'Note: DEMO_OTP_ENABLED=true / code 12345 is for a trusted test environment only.'
+[[ "$READY" == 1 ]] || { docker compose logs --tail=80 app >&2; fail 'App health check failed'; }
+log "Application is healthy at http://127.0.0.1:$WEB_PORT/healthz"
