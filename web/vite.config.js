@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 const cwd = dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  base: './',
+  base: '/chatgptclone/',
   resolve: { alias: { '@': resolve(cwd, 'src') } },
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', cssCodeSplit: false },
 })

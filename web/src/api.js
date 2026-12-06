@@ -1,4 +1,4 @@
-const BASE = ''
+const BASE = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
 export const url = path => `${BASE}${path.startsWith('/') ? path : `/${path}`}`
 let csrf = ''
 export const setCsrf = value => {csrf = value || ''}
