@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"aurora/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
 	"log"
 	"sync"
 	"time"

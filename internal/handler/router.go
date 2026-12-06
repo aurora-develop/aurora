@@ -1,11 +1,11 @@
 package handler
 
 import (
-	"aurora/httpclient/bogdanfinn"
-	"aurora/internal/accounts"
-	"aurora/internal/chatgpt"
-	"aurora/internal/config"
-	"aurora/middlewares"
+	"github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/config"
+	"github.com/ostaddehdari/chatgptclone/middlewares"
 
 	"github.com/gin-gonic/gin"
 )

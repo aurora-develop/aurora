@@ -13,13 +13,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"aurora/conversion/response/chatgpt"
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/sseparser"
-	"aurora/typings"
-	chatgpt_types "aurora/typings/chatgpt"
-	official_types "aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/conversion/response/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/sseparser"
+	"github.com/ostaddehdari/chatgptclone/typings"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	official_types "github.com/ostaddehdari/chatgptclone/typings/official"
 
 	"github.com/bogdanfinn/websocket"
 )

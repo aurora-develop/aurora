@@ -1,3 +1,5 @@
+> **chatgptclone unified:** See [README-UNIFIED-fa.md](README-UNIFIED-fa.md) for the new Go + React + PostgreSQL single-binary deployment.
+
 # Aurora | راهنمای جامع فارسی
 
 اورورا یک سرویس نوشته‌شده با Go است که برخی قابلیت‌های پشت‌صحنهٔ نسخهٔ وب ChatGPT را در قالب مسیرهایی شبیه API اوپن‌ای‌آی ارائه می‌کند. این مخزن، فورک فارسی [پروژهٔ اصلی Aurora](https://github.com/aurora-develop/aurora) است. سازگاری آن با API رسمی کامل و تضمین‌شده نیست؛ عملکرد مسیرها به حساب، دسترسی، محدودیت‌ها و تغییرات سرویس بالادستی بستگی دارد.

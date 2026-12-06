@@ -14,9 +14,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	chatgpt_types "aurora/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 )
 
 // ImageGenerationResult 表示一次图片生成的结果。

@@ -1,7 +1,7 @@
 package bogdanfinn
 
 import (
-	"aurora/httpclient"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
 	"io"
 	"net/http"
 	"net/url"

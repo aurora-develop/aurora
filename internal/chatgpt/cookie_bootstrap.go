@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 )
 
 // CookieBootstrap 负责把 Cloudflare 在 chatgpt.com 下发的

@@ -11,8 +11,8 @@ import (
 	"path"
 	"strings"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 )
 
 func materializeArtifactEvents(client httpclient.AuroraHttpClient, account *accounts.Account, conversationID string, events []StreamEvent, cfg ArtifactStreamConfig) []map[string]interface{} {

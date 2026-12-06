@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 )
 
 type Model struct {

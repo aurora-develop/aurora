@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"aurora/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
 )
 
 const (

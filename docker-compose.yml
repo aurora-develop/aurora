@@ -1,13 +1,47 @@
-version: '3'
-
+name: chatgptclone
 services:
-  app:
-    image: ghcr.io/aurora-develop/aurora:latest
-    container_name: aurora
+  postgres:
+    image: postgres:16-alpine
     restart: unless-stopped
-    ports:
-      - '8080:8080'
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chatgptclone}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-chatgptclone}
     volumes:
-      - ./access_tokens.txt:/access_tokens.txt:ro
-      # - ./free_tokens.txt:/free_tokens.txt:ro
-      # - ./proxies.txt:/proxies.txt:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18082}:8080"
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: '8080'
+      APP_ADDR: ':8080'
+      DATABASE_URL: postgres://${POSTGRES_USER:-chatgptclone}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-chatgptclone}?sslmode=disable
+      ENCRYPTION_KEY_HEX: ${ENCRYPTION_KEY_HEX:?Set ENCRYPTION_KEY_HEX}
+      Authorization: ${ENGINE_SERVICE_KEY:?Set ENGINE_SERVICE_KEY}
+      ENGINE_CONNECT_CODE: ${ENGINE_CONNECT_CODE:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DEMO_OTP_ENABLED: ${DEMO_OTP_ENABLED:-true}
+      DEMO_OTP_CODE: ${DEMO_OTP_CODE:-12345}
+      OTP_WEBHOOK_URL: ${OTP_WEBHOOK_URL:-}
+      OTP_WEBHOOK_BEARER: ${OTP_WEBHOOK_BEARER:-}
+      PROVIDER_CONNECTIONS_JSON: ${PROVIDER_CONNECTIONS_JSON:-{}}
+      FREE_ACCOUNTS: 'false'
+      ENABLE_EXTERNAL_TOKEN: 'false'
+    networks: [private]
+volumes:
+  pgdata:
+networks:
+  private:
+    driver: bridge

@@ -1,43 +1,25 @@
 # syntax=docker/dockerfile:1.7
-#
-# ساخت چندمرحله‌ای با کش BuildKit برای سرعت بخشیدن به ساخت‌های تکراری:
-# دانلود وابستگی و ساخت در یک مرحله انجام می‌شوند، زیرا دادهٔ cache mount
-# در لایهٔ تصویر قرار نمی‌گیرد و با COPY --from قابل انتقال نیست.
-# پوشه‌های کش Go در مخزن کش BuildKit نگه داشته می‌شوند.
-# گردش ساخت برای معماری‌های linux/amd64 و linux/arm64 تنظیم شده است.
-#
-# ابتدا go.mod و go.sum کپی می‌شوند تا تغییر وابستگی‌ها کش دانلود را باطل کند.
-ARG GO_VERSION=1.26.0
+FROM node:22-alpine AS web
+WORKDIR /site
+COPY web/package*.json ./
+RUN npm install --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
 
-# ---- مرحلهٔ اول: ساخت برنامه ----
-FROM golang:${GO_VERSION}-alpine AS build
+FROM golang:1.26.0-alpine AS build
 WORKDIR /src
-
-# نخست فایل‌های فهرست وابستگی کپی می‌شوند تا کش بهتر استفاده شود.
 COPY go.mod go.sum ./
-# وابستگی‌ها در پوشهٔ کش Go دریافت می‌شوند.
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download -x
-
-# سپس بقیهٔ کد کپی می‌شود.
+RUN go mod download
 COPY . .
-
-# buildx هنگام ساخت چندمعماری این دو مقدار را تعیین می‌کند.
+COPY --from=web /site/dist/ ./internal/webapp/assets/
 ARG TARGETOS TARGETARCH
-# ساخت ایستا بدون CGO برای جلوگیری از مشکل پیوند میان‌معماری؛
-# trimpath پیشوند مسیرهای محلی را از خروجی حذف می‌کند.
-ENV CGO_ENABLED=0 \
-    GOOS=${TARGETOS} \
-    GOARCH=${TARGETARCH}
+RUN go mod tidy && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -o /out/chatgptclone .
 
-# کش Go نتیجهٔ ساخت‌های قبلی را در صورت امکان بازاستفاده می‌کند.
-RUN --mount=type=cache,target=/root/.cache/go-build \
-    --mount=type=cache,target=/go/pkg/mod \
-    go build -trimpath -ldflags='-s -w -buildid=' -o /out/aurora .
-
-# ---- مرحلهٔ دوم: تصویر اجرایی distroless بدون پوسته ----
-FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/aurora /aurora
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata && addgroup -S app && adduser -S app -G app
+WORKDIR /app
+COPY --from=build /out/chatgptclone /usr/local/bin/chatgptclone
+ENV APP_ADDR=:8080 SERVER_HOST=0.0.0.0 SERVER_PORT=8080
+USER app
 EXPOSE 8080
-USER nonroot:nonroot
-ENTRYPOINT ["/aurora"]
+ENTRYPOINT ["/usr/local/bin/chatgptclone"]

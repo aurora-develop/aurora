@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 )
 
 // chdirTemp 把工作目录切到临时目录，persistRotatedSessionToken 用的是相对路径。

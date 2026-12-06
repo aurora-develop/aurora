@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"strings"
 
-	"aurora/internal/accounts"
-	"aurora/internal/authresolver"
-	"aurora/internal/chatgpt"
-	"aurora/internal/config"
-	officialtypes "aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/authresolver"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/config"
+	officialtypes "github.com/ostaddehdari/chatgptclone/typings/official"
 
 	"github.com/gin-gonic/gin"
 )

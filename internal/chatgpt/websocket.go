@@ -13,8 +13,8 @@ import (
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/websocket"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 )
 
 type chatWebsocketURLResponse struct {

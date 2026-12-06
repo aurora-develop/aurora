@@ -1,10 +1,10 @@
 package headerbuilder
 
 import (
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/browserfp"
-	"aurora/util"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/util"
 	"strings"
 )
 

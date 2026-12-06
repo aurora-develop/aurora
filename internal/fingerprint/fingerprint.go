@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"aurora/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
 )
 
 // Options 浏览器指纹模拟选项。所有字段由调用方从 browserfp 传入。

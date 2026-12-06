@@ -10,9 +10,9 @@ import (
 	"net/url"
 	"strings"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/sseparser"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/sseparser"
 )
 
 // HandlerTTS 处理 TTS 响应的 SSE 流，返回 (message_id, conversation_id)。

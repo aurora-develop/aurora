@@ -14,7 +14,7 @@
 package so
 
 import (
-	"aurora/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"

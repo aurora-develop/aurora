@@ -1,7 +1,7 @@
 package chatgpt
 
 import (
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 	"testing"
 )
 

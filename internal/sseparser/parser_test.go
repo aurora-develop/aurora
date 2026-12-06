@@ -3,7 +3,7 @@ package sseparser
 import (
 	"testing"
 
-	chatgpt_types "aurora/typings/chatgpt"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 )
 
 func TestDataPayloads_SingleDataLine(t *testing.T) {

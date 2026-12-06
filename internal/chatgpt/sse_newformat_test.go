@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"aurora/internal/sseparser"
-	chatgpt_types "aurora/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/sseparser"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 )
 
 // 用真实抓包(2026-08 新版 SSE)验证解析器。

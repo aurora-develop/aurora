@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"aurora/httpclient"
-	official_types "aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	official_types "github.com/ostaddehdari/chatgptclone/typings/official"
 )
 
 // AuthSession 是 /api/auth/session 的响应结构。

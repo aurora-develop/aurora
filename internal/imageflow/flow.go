@@ -1,10 +1,10 @@
 package imageflow
 
 import (
-	"aurora/httpclient"
-	"aurora/httpclient/bogdanfinn"
-	"aurora/internal/chatgpt"
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 	"encoding/base64"
 	"fmt"
 	"io"

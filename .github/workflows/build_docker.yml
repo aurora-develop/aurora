@@ -1,4 +1,4 @@
-name: Build Docker Image
+name: Build chatgptclone Docker Image
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 env:
-  GHCR_REPO: ghcr.io/aurora-develop/aurora
+  GHCR_REPO: ghcr.io/ostaddehdari/chatgptclone
 
 jobs:
   docker:
@@ -44,14 +44,14 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.GHCR_PAT }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push to GHCR
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile
-          platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x
+          platforms: linux/amd64,linux/arm64
           push: true
           provenance: false
           tags: |
