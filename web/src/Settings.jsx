@@ -1,4 +1,4 @@
-import React, {useMemo,useState} from 'react'
+import React, {useEffect,useMemo,useState} from 'react'
 import { Check, Copy, KeyRound, Mic2, Moon, Plus, RefreshCw, Settings2, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from './components/ui.jsx'
 import { call } from './api.js'
