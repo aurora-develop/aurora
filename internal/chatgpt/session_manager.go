@@ -11,8 +11,8 @@ import (
         "sync"
         "time"
 
-        "aurora/httpclient"
-        bogdanfinn "aurora/httpclient/bogdanfinn"
+        "github.com/ostaddehdari/chatgptclone/httpclient"
+        bogdanfinn "github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
 )
 
 // SessionTokenEntry یک session token ذخیره‌شده به همراه metadata.
