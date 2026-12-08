@@ -24,6 +24,7 @@ func RegisterRouter(accountPool *accounts.Pool, cfg *config.Config) *gin.Engine 
 	imageHandler := NewImageHandler(accountPool, cfg)
 	audioHandler := NewAudioHandler(accountPool, cfg)
 	authHandler := NewAuthHandler(accountPool)
+	sessionTokenHandler := NewSessionTokenHandler()
 	modelsHandler := NewModelsHandler(accountPool, cfg)
 
 	// 初始化基础前置参数（DPL、BasicCookies 等）
@@ -43,6 +44,14 @@ func RegisterRouter(accountPool *accounts.Pool, cfg *config.Config) *gin.Engine 
 
 	router.POST("/auth/session", authHandler.Session)
 	router.POST("/auth/refresh", authHandler.Refresh)
+	// --- Session Token Manager routes ---
+	adminGroup := router.Group("/admin")
+	adminGroup.GET("/session-tokens", sessionTokenHandler.List)
+	adminGroup.POST("/session-tokens", sessionTokenHandler.Add)
+	adminGroup.DELETE("/session-tokens/:index", sessionTokenHandler.Delete)
+	adminGroup.POST("/session-tokens/refresh", sessionTokenHandler.Refresh)
+	adminGroup.GET("/session-tokens/stats", sessionTokenHandler.Stats)
+	// --- end Session Token Manager routes ---
 
 	router.OPTIONS("/v1/chat/completions", optionsHandler)
 	router.OPTIONS("/v1/models", optionsHandler)

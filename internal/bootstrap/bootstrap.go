@@ -161,6 +161,18 @@ func Init() (*App, error) {
 	stopHealthCheck := accountPool.StartHealthCheck(10*time.Minute, renewFn)
 	stopTempGC := accountPool.StartTempAccountGC(10*time.Minute, 1*time.Minute)
 
+	// --- Start Session Token Manager (auto fetch access_token) ---
+	sessionMgr := chatgpt.GetSessionTokenManager()
+	proxyForMgr := cfg.ProxyURL
+	if proxyForMgr == "" {
+		proxyForMgr = cfg.HTTPProxy
+	}
+	if proxyForMgr != "" {
+		sessionMgr.SetProxy(proxyForMgr)
+	}
+	sessionMgr.StartBackgroundRefresh(10 * time.Minute)
+	// --- end Session Token Manager ---
+
 	// 注册路由
 	router := handler.RegisterRouter(accountPool, &cfg)
 
