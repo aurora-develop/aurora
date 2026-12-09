@@ -1,12 +1,12 @@
 package chatgpt
 
 import (
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	backendchatgpt "aurora/internal/chatgpt"
-	"aurora/internal/toolcall"
-	chatgpt_types "aurora/typings/chatgpt"
-	official_types "aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	backendchatgpt "github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/toolcall"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	official_types "github.com/ostaddehdari/chatgptclone/typings/official"
 	"encoding/base64"
 	"fmt"
 	"io"

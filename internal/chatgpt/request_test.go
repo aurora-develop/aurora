@@ -1,10 +1,10 @@
 package chatgpt
 
 import (
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/sseparser"
-	"aurora/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/sseparser"
+	"github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 	"encoding/json"
 	"fmt"
 	"io"

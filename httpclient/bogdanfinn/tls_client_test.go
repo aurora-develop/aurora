@@ -1,8 +1,8 @@
 package bogdanfinn
 
 import (
-	"aurora/httpclient"
-	chatgpt_types "aurora/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 	"encoding/json"
 	"fmt"
 	"io"

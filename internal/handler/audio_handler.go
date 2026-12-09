@@ -5,12 +5,12 @@ import (
 	"io"
 	"strings"
 
-	"aurora/httpclient/bogdanfinn"
-	"aurora/internal/accounts"
-	"aurora/internal/chatgpt"
-	"aurora/internal/config"
-	officialtypes "aurora/typings/official"
-	chatgptrequestconverter "aurora/conversion/requests/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/config"
+	officialtypes "github.com/ostaddehdari/chatgptclone/typings/official"
+	chatgptrequestconverter "github.com/ostaddehdari/chatgptclone/conversion/requests/chatgpt"
 
 	"github.com/gin-gonic/gin"
 )

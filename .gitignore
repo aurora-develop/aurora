@@ -31,3 +31,23 @@ docs/
 *.html
 _third_party/
 
+
+.env
+web/node_modules/
+web/dist/
+
+# Track the new integrated frontend and documentation despite the legacy broad ignores.
+!web/
+!web/**/*.js
+!web/**/*.jsx
+!web/**/*.json
+!web/**/*.html
+!web/**/*.css
+!docs/
+!docs/**
+
+# Never commit locally generated secrets and build outputs.
+.env
+web/node_modules/
+web/dist/
+**/.DS_Store

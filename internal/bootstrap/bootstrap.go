@@ -8,14 +8,14 @@ import (
 	"sync"
 	"time"
 
-	"aurora/httpclient"
-	bogdanfinn "aurora/httpclient/bogdanfinn"
-	"aurora/internal/accounts"
-	"aurora/internal/browserfp"
-	"aurora/internal/chatgpt"
-	"aurora/internal/config"
-	"aurora/internal/handler"
-	"aurora/internal/proxy"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	bogdanfinn "github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/config"
+	"github.com/ostaddehdari/chatgptclone/internal/handler"
+	"github.com/ostaddehdari/chatgptclone/internal/proxy"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -160,6 +160,18 @@ func Init() (*App, error) {
 	}
 	stopHealthCheck := accountPool.StartHealthCheck(10*time.Minute, renewFn)
 	stopTempGC := accountPool.StartTempAccountGC(10*time.Minute, 1*time.Minute)
+
+	// --- Start Session Token Manager (auto fetch access_token) ---
+	sessionMgr := chatgpt.GetSessionTokenManager()
+	proxyForMgr := cfg.ProxyURL
+	if proxyForMgr == "" {
+		proxyForMgr = cfg.HTTPProxy
+	}
+	if proxyForMgr != "" {
+		sessionMgr.SetProxy(proxyForMgr)
+	}
+	sessionMgr.StartBackgroundRefresh(10 * time.Minute)
+	// --- end Session Token Manager ---
 
 	// 注册路由
 	router := handler.RegisterRouter(accountPool, &cfg)

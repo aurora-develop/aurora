@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	chatgpt_types "aurora/typings/chatgpt"
-	"aurora/util"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/util"
 )
 
 type ChatClientState struct {

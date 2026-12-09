@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/typings/official"
 )
 
 const (

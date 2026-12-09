@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"aurora/internal/browserfp"
-	"aurora/internal/fingerprint"
-	"aurora/util"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/fingerprint"
+	"github.com/ostaddehdari/chatgptclone/util"
 )
 
 // mathRandNew 是 math/rand.New 的本地别名 (避免类型混淆)。

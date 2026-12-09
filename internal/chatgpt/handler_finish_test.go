@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"aurora/internal/httpstream"
+	"github.com/ostaddehdari/chatgptclone/internal/httpstream"
 
 	"github.com/gin-gonic/gin"
 )

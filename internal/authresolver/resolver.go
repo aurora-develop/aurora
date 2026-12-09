@@ -14,7 +14,7 @@
 package authresolver
 
 import (
-	"aurora/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
 	"errors"
 	"os"
 	"strings"

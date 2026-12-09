@@ -1,9 +1,9 @@
 package chatgpt
 
 import (
-	"aurora/internal/accounts"
-	chatgpt_types "aurora/typings/chatgpt"
-	"aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/typings/official"
 	"encoding/json"
 	"strings"
 	"testing"

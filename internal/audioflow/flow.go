@@ -1,11 +1,11 @@
 package audioflow
 
 import (
-	chatgptrequestconverter "aurora/conversion/requests/chatgpt"
-	"aurora/httpclient"
-	"aurora/internal/chatgpt"
-	"aurora/internal/accounts"
-	chatgpt_types "aurora/typings/chatgpt"
+	chatgptrequestconverter "github.com/ostaddehdari/chatgptclone/conversion/requests/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
 	"fmt"
 	"net/http"
 )

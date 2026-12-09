@@ -5,9 +5,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/headerbuilder"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/headerbuilder"
 )
 
 // conversationURL 根据账号类型返回后端 API URL 和 target path。

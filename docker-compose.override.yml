@@ -1,0 +1,9 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    image: chatgptclone:local
+    volumes:
+      - ./session_tokens.txt:/app/session_tokens.txt
+      - ./access_tokens.txt:/app/access_tokens.txt

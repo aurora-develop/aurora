@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"aurora/httpclient"
-	"aurora/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
 	tls_client "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
 )

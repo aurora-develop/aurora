@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/typings/official"
 )
 
 func TestParserBasicSingleCall(t *testing.T) {

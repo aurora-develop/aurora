@@ -11,10 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	chatgpt_types "aurora/typings/chatgpt"
-	official_types "aurora/typings/official"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	official_types "github.com/ostaddehdari/chatgptclone/typings/official"
 )
 
 // PrepareState 表示 /f/conversation/prepare 的客户端状态机:

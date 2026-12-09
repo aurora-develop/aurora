@@ -14,13 +14,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/browserfp"
-	"aurora/internal/fingerprint"
-	"aurora/internal/prooftoken"
-	"aurora/internal/so"
-	"aurora/internal/turnstile"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/browserfp"
+	"github.com/ostaddehdari/chatgptclone/internal/fingerprint"
+	"github.com/ostaddehdari/chatgptclone/internal/prooftoken"
+	"github.com/ostaddehdari/chatgptclone/internal/so"
+	"github.com/ostaddehdari/chatgptclone/internal/turnstile"
 )
 
 // TurnStile 表示一次 sentinel 风控流程的完整状态，

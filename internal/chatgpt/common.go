@@ -14,10 +14,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 
-	"aurora/httpclient"
-	"aurora/internal/accounts"
-	"aurora/internal/headerbuilder"
-	"aurora/util"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/headerbuilder"
+	"github.com/ostaddehdari/chatgptclone/util"
 )
 
 var BaseURL string

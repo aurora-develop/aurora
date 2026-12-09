@@ -1,8 +1,9 @@
-module aurora
+module github.com/ostaddehdari/chatgptclone
 
 go 1.26.0
 
 require (
+	github.com/lib/pq v1.10.9
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/bogdanfinn/fhttp v0.6.9
 	github.com/bogdanfinn/tls-client v1.16.0

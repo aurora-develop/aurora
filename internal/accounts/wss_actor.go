@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"aurora/httpclient"
+	"github.com/ostaddehdari/chatgptclone/httpclient"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/websocket"

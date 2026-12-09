@@ -1,14 +1,14 @@
 package conversationflow
 
 import (
-	"aurora/httpclient/bogdanfinn"
-	"aurora/internal/accounts"
-	"aurora/internal/authresolver"
-	"aurora/internal/chatgpt"
-	"aurora/internal/proxy"
-	chatgpt_types "aurora/typings/chatgpt"
-	official_types "aurora/typings/official"
-	"aurora/util"
+	"github.com/ostaddehdari/chatgptclone/httpclient/bogdanfinn"
+	"github.com/ostaddehdari/chatgptclone/internal/accounts"
+	"github.com/ostaddehdari/chatgptclone/internal/authresolver"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/proxy"
+	chatgpt_types "github.com/ostaddehdari/chatgptclone/typings/chatgpt"
+	official_types "github.com/ostaddehdari/chatgptclone/typings/official"
+	"github.com/ostaddehdari/chatgptclone/util"
 	"net/http"
 	"os"
 	"strconv"

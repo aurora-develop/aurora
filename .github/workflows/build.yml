@@ -1,4 +1,4 @@
-name: Build and Release
+name: Build and Release chatgptclone
 
 on:
   push:
@@ -29,6 +29,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build React UI
+        run: |
+          cd web
+          npm install --no-audit --no-fund
+          npm run build
+          cp -a dist/. ../internal/webapp/assets/
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -47,6 +59,9 @@ jobs:
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
+      - name: Resolve Go module dependencies
+        run: go mod tidy
+
       - name: Build binary
         env:
           GOOS: ${{ matrix.goos }}
@@ -55,11 +70,11 @@ jobs:
           RELEASE_NAME: ${{ steps.version.outputs.version }}
         shell: bash
         run: |
-          artifact="aurora-${RELEASE_NAME}-${GOOS}-${GOARCH}"
+          artifact="chatgptclone-${RELEASE_NAME}-${GOOS}-${GOARCH}"
           mkdir -p "${artifact}"
-          output="aurora"
+          output="chatgptclone"
           if [ "${GOOS}" = "windows" ]; then
-            output="aurora.exe"
+            output="chatgptclone.exe"
           fi
           go build -trimpath -ldflags="-s -w" -o "${artifact}/${output}" .
           tar -czf "${artifact}.tar.gz" "${artifact}"
@@ -67,8 +82,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aurora-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: aurora-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
+          name: chatgptclone-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: chatgptclone-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
           if-no-files-found: error
 
   release:

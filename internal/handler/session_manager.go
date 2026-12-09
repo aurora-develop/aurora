@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"aurora/internal/chatgpt"
+	"github.com/ostaddehdari/chatgptclone/internal/chatgpt"
 	"log"
 	"sync"
 	"time"
@@ -128,7 +128,7 @@ func (sm *SessionManager) cleanupLoop() {
 			}
 		}
 		if removed > 0 {
-			log.Printf("[session] 清理过期 session %d 个，当前活跃 %d 个", removed, len(sm.sessions)+len(sm.responseSessions))
+			log.Printf("[session] %d نشست منقضی پاک شد؛ %d نشست فعال است", removed, len(sm.sessions)+len(sm.responseSessions))
 		}
 		sm.mu.Unlock()
 	}

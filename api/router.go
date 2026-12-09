@@ -1,7 +1,7 @@
 package api
 
 import (
-	"aurora/internal/bootstrap"
+	"github.com/ostaddehdari/chatgptclone/internal/bootstrap"
 	"github.com/gin-gonic/gin"
 	"net/http"
 )
