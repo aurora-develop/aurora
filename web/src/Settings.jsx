@@ -1,5 +1,5 @@
 import React, {useEffect,useMemo,useState} from 'react'
-import { Check, Copy, KeyRound, Mic2, Moon, Plus, RefreshCw, Settings2, ShieldCheck, Sun, Trash2, UserRound, X, Zap, Wifi, WifiOff, Loader2 } from 'lucide-react'
+import { Check, Copy, KeyRound, Mic2, Moon, Plus, RefreshCw, Settings2, ShieldCheck, Sun, Trash2, UserRound, X, Zap, Wifi, WifiOff, Loader2, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from './components/ui.jsx'
 import { call } from './api.js'
 
@@ -7,17 +7,17 @@ const VOICES=['marin','cedar','nova','coral','alloy','shimmer','sage','onyx','ec
 
 export default function SettingsModal({open,onOpenChange,state,preferences,setPreferences,refresh,showToast,selectedAccount}){
 const [tab,setTab]=useState('account')
-const [code,setCode]=useState('')
-const [archiveName,setArchiveName]=useState('')
-const [archiveJSON,setArchiveJSON]=useState('')
 const [working,setWorking]=useState('')
 const [keyName,setKeyName]=useState('')
 const [keyScope,setKeyScope]=useState('new')
 const [newSecret,setNewSecret]=useState('')
 const [modelCounts,setModelCounts]=useState({})
-const [sessionToken,setSessionToken]=useState('')
-const [showAddAccount,setShowAddAccount]=useState(false)
 const [checkingIds,setCheckingIds]=useState({})
+const [showAddAccount,setShowAddAccount]=useState(false)
+
+// state برای بایگانی JSON
+const [archiveName,setArchiveName]=useState('')
+const [archiveJSON,setArchiveJSON]=useState('')
 
 const accounts=state?.accounts||[]
 const directory=state?.accountDirectory||[]
@@ -51,31 +51,9 @@ async function addArchive(e){
     await call('/panel/session-archives',{method:'POST',body:{label:archiveName,sessionJson:archiveJSON}})
     setArchiveName('')
     setArchiveJSON('')
-    await refresh()
-    showToast('اطلاعات حساب بایگانی شد؛ API هنوز متصل نیست.')
-  }catch(e){showToast(e.message,'error')}finally{setWorking('')}
-}
-
-async function addGateway(e){
-  e.preventDefault()
-  try{
-    setWorking('gateway')
-    await call('/panel/accounts',{method:'POST',body:{code}})
-    setCode('')
-    await refresh()
-    showToast('درگاه متصل شد')
-  }catch(e){showToast(e.message,'error')}finally{setWorking('')}
-}
-
-async function addSession(e){
-  e.preventDefault()
-  try{
-    setWorking('session')
-    const data=await call('/panel/accounts/session',{method:'POST',body:{session_token:sessionToken}})
-    setSessionToken('')
     setShowAddAccount(false)
     await refresh()
-    showToast(data.message||'حساب متصل شد')
+    showToast('اطلاعات حساب بایگانی شد')
   }catch(e){showToast(e.message,'error')}finally{setWorking('')}
 }
 
@@ -98,22 +76,17 @@ async function checkAccount(id){
     const r=await call(`/panel/accounts/${id}/models`)
     const count=r.data?.length??0
     setModelCounts(p=>({...p,[id]:count}))
-    showToast(`بررسی کامل شد — ${count} مدل در دسترس`)
+    if(count>0){
+      showToast(`بررسی کامل شد — ${count} مدل در دسترس`)
+    }else{
+      showToast('حساب وصل نیست یا مدلی ندارد','error')
+    }
   }catch(e){
     showToast(`خطا: ${e.message}`,'error')
     setModelCounts(p=>({...p,[id]:0}))
   }finally{
     setCheckingIds(prev=>{const n={...prev};delete n[id];return n})
   }
-}
-
-async function inspectModels(id){
-  try{
-    setWorking(id)
-    const r=await call(`/panel/accounts/${id}/models`)
-    setModelCounts(p=>({...p,[id]:r.data?.length??0}))
-    showToast('فهرست مدل‌ها به‌روز شد')
-  }catch(e){showToast(e.message,'error')}finally{setWorking('')}
 }
 
 async function addKey(e){
@@ -177,13 +150,14 @@ return (
               <Button size="sm" onClick={()=>setShowAddAccount(!showAddAccount)} disabled={!!working}>
                 <Plus size={15}/>
                 حساب جدید
+                {showAddAccount?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
               </Button>
             </div>
             <p style={{color:'var(--muted)',fontSize:'11px',margin:'0 0 16px'}}>
               همه حساب‌ها در یک فهرست؛ وضعیت اتصال و تعداد مدل‌ها نمایش داده می‌شود.
             </p>
 
-            {/* پنل افزودن حساب */}
+            {/* پنل افزودن حساب — در حالت اولیه مخفی */}
             {showAddAccount && (
               <div style={{
                 background:'var(--surface2)',
@@ -194,28 +168,55 @@ return (
               }}>
                 <h4 style={{margin:'0 0 12px',fontSize:'13px',color:'var(--accent)'}}>
                   <Wifi size={15} style={{display:'inline',marginLeft:'6px'}}/>
-                  اتصال مستقیم با Session Token
+                  بایگانی JSON حساب
                 </h4>
-                <p style={{fontSize:'11px',color:'var(--muted)',margin:'0 0 12px',lineHeight:'1.7'}}>
-                  session token را از cookie مرورگر ChatGPT کپی کنید:
-                  <br/>
-                  chatgpt.com → F12 → Application → Cookies → __Secure-next-auth.session-token
+                <p style={{fontSize:'11px',color:'var(--muted)',margin:'0 0 12px',lineHeight:'1.8'}}>
+                  فایل نشست به‌صورت رمزنگاری‌شده بایگانی می‌شود.
+                  برای گرفتن JSON از ChatGPT به این نشست برو:
                 </p>
-                <form onSubmit={addSession} style={{display:'flex',flexDirection:'column',gap:'10px'}}>
+                <a
+                  href="https://chatgpt.com/api/auth/session"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display:'inline-flex',
+                    alignItems:'center',
+                    gap:'6px',
+                    color:'var(--accent)',
+                    fontSize:'11px',
+                    fontFamily:'monospace',
+                    background:'var(--surface3)',
+                    padding:'6px 12px',
+                    borderRadius:'8px',
+                    textDecoration:'none',
+                    marginBottom:'14px',
+                    direction:'ltr'
+                  }}
+                >
+                  <ExternalLink size={13}/>
+                  https://chatgpt.com/api/auth/session
+                </a>
+                <form onSubmit={addArchive} style={{display:'flex',flexDirection:'column',gap:'10px'}}>
+                  <Input
+                    value={archiveName}
+                    onChange={e=>setArchiveName(e.target.value)}
+                    placeholder="نام حساب"
+                    required
+                  />
                   <Textarea
-                    value={sessionToken}
-                    onChange={e=>setSessionToken(e.target.value)}
-                    placeholder="eyJhbGciOi... (مقدار __Secure-next-auth.session-token)"
-                    rows={3}
+                    value={archiveJSON}
+                    onChange={e=>setArchiveJSON(e.target.value)}
+                    rows={4}
+                    placeholder="{ ... } — محتوای JSON از نشست ChatGPT"
                     required
                     style={{direction:'ltr',fontFamily:'monospace',fontSize:'11px'}}
                   />
                   <div style={{display:'flex',gap:'8px'}}>
-                    <Button type="submit" size="sm" disabled={!!working||!sessionToken.trim()}>
-                      {working==='session'?<Loader2 size={15} className="animate-spin"/>:<Zap size={15}/>}
-                      بررسی و اتصال
+                    <Button type="submit" size="sm" disabled={!!working}>
+                      {working==='archive'?<Loader2 size={15} className="animate-spin"/>:<Zap size={15}/>}
+                      ثبت بایگانی
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={()=>{setShowAddAccount(false);setSessionToken('')}}>
+                    <Button type="button" size="sm" variant="outline" onClick={()=>setShowAddAccount(false)}>
                       انصراف
                     </Button>
                   </div>
@@ -235,6 +236,7 @@ return (
                 const isChecking=checkingIds[row.id]
                 const modelCount=modelCounts[row.id]??row.modelCount??'—'
                 const isConnected=row.apiConnected
+                const isUnknown=modelCounts[row.id]===undefined&&row.kind!=='demo'
                 return (
                   <div key={row.id} className="account-row">
                     <div className="account-identity">
@@ -257,19 +259,23 @@ return (
                       )}
                     </div>
                     <div className="model-count">
-                      {isChecking?<Loader2 size={13} className="animate-spin"/>:modelCount}
+                      {isChecking?(
+                        <Loader2 size={13} className="animate-spin"/>
+                      ):isUnknown?(
+                        <span style={{color:'var(--faint)'}}>—</span>
+                      ):(
+                        modelCount
+                      )}
                     </div>
                     <div className="account-actions">
-                      {isConnected&&(
-                        <button
-                          title="بررسی اتصال"
-                          onClick={()=>checkAccount(row.id)}
-                          disabled={isChecking}
-                          style={isChecking?{opacity:.5}:{}}
-                        >
-                          {isChecking?<Loader2 size={15} className="animate-spin"/>:<RefreshCw size={15}/>}
-                        </button>
-                      )}
+                      <button
+                        title="بررسی اتصال"
+                        onClick={()=>checkAccount(row.id)}
+                        disabled={isChecking||row.kind==='demo'}
+                        style={isChecking||row.kind==='demo'?{opacity:.4,cursor:'not-allowed'}:{}}
+                      >
+                        {isChecking?<Loader2 size={15} className="animate-spin"/>:<RefreshCw size={15}/>}
+                      </button>
                       {row.kind!=='demo'&&(
                         <button title="حذف" onClick={()=>removeAccount(row)}>
                           <Trash2 size={15}/>
@@ -279,31 +285,6 @@ return (
                   </div>
                 )
               })}
-            </div>
-
-            {/* بایگانی و درگاه */}
-            <div style={{marginTop:'24px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:'16px'}}>
-              <div>
-                <h4 style={{margin:'0 0 8px',fontSize:'12px'}}>بایگانی JSON حساب</h4>
-                <p style={{fontSize:'10px',color:'var(--muted)',margin:'0 0 10px',lineHeight:'1.6'}}>
-                  فایل نشست به‌صورت رمزنگاری‌شده بایگانی می‌شود.
-                </p>
-                <form onSubmit={addArchive} className="settings-form">
-                  <Input value={archiveName} onChange={e=>setArchiveName(e.target.value)} placeholder="نام حساب" required/>
-                  <Textarea value={archiveJSON} onChange={e=>setArchiveJSON(e.target.value)} rows={3} placeholder="{ ... }" required/>
-                  <Button size="sm" disabled={!!working} type="submit">ثبت بایگانی</Button>
-                </form>
-              </div>
-              <div>
-                <h4 style={{margin:'0 0 8px',fontSize:'12px'}}>اتصال درگاه موجود</h4>
-                <p style={{fontSize:'10px',color:'var(--muted)',margin:'0 0 10px',lineHeight:'1.6'}}>
-                  روش اتصال فعلی پروژه بدون تغییر باقی مانده است.
-                </p>
-                <form onSubmit={addGateway} className="settings-form">
-                  <Input value={code} onChange={e=>setCode(e.target.value)} placeholder="کد اتصال درگاه" required/>
-                  <Button size="sm" disabled={!!working} type="submit">اتصال درگاه</Button>
-                </form>
-              </div>
             </div>
           </div>
         </TabsContent>
