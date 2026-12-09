@@ -35,17 +35,30 @@ func (a *App) accountOwned(ctx context.Context, uid, account string) bool {
 	if account == "demo" {
 		return true
 	}
-	if _, ok := a.cfg.Providers[account]; !ok {
-		return false
+	if _, ok := a.cfg.Providers[account]; ok {
+		return queryExists(a.db, ctx, `SELECT EXISTS(SELECT 1 FROM provider_claims WHERE owner=$1 AND provider_id=$2)`, uid, account)
 	}
-	return queryExists(a.db, ctx, `SELECT EXISTS(SELECT 1 FROM provider_claims WHERE owner=$1 AND provider_id=$2)`, uid, account)
+	return queryExists(a.db, ctx, `SELECT EXISTS(SELECT 1 FROM session_accounts WHERE id=$1 AND owner=$2)`, account, uid)
 }
 func (a *App) ownedProvider(ctx context.Context, uid, id string) (ProviderConfig, bool) {
-	p, ok := a.cfg.Providers[id]
-	if !ok || !a.accountOwned(ctx, uid, id) {
+	if p, ok := a.cfg.Providers[id]; ok {
+		if a.accountOwned(ctx, uid, id) {
+			return p, true
+		}
 		return ProviderConfig{}, false
 	}
-	return p, true
+	var accessToken, email string
+	err := a.db.QueryRowContext(ctx,
+		`SELECT access_token, email FROM session_accounts WHERE id=$1 AND owner=$2 AND valid=true`,
+		id, uid).Scan(&accessToken, &email)
+	if err == nil && accessToken != "" {
+		return ProviderConfig{
+			URL:        "http://engine.internal",
+			Label:      email,
+			ServiceKey: accessToken,
+		}, true
+	}
+	return ProviderConfig{}, false
 }
 func (a *App) accountRows(ctx context.Context, uid string) ([]Resp, []Resp, error) {
 	accounts := []Resp{{"id": "demo", "label": "حساب نمونه", "demo": true}}
@@ -69,6 +82,27 @@ func (a *App) accountRows(ctx context.Context, uid string) ([]Resp, []Resp, erro
 	}
 	if rows.Err() != nil {
 		return nil, nil, rows.Err()
+	}
+	srows, serr := a.db.QueryContext(ctx, `SELECT id, email, valid FROM session_accounts WHERE owner=$1 ORDER BY created_at`, uid)
+	if serr != nil {
+		return nil, nil, serr
+	}
+	defer srows.Close()
+	for srows.Next() {
+		var sid, semail string
+		var svalid bool
+		if serr = srows.Scan(&sid, &semail, &svalid); serr != nil {
+			return nil, nil, serr
+		}
+		slabel := semail
+		if slabel == "" {
+			slabel = "حساب ChatGPT"
+		}
+		accounts = append(accounts, Resp{"id": sid, "label": slabel, "demo": false})
+		directory = append(directory, Resp{"id": sid, "label": slabel, "kind": "session", "status": "connected", "apiConnected": svalid, "modelCount": nil, "planType": "ChatGPT"})
+	}
+	if srows.Err() != nil {
+		return nil, nil, srows.Err()
 	}
 	return accounts, directory, nil
 }
@@ -253,8 +287,12 @@ func (a *App) disconnectAccount(w http.ResponseWriter, r *http.Request) {
 	var exists string
 	err = tx.QueryRowContext(r.Context(), `DELETE FROM provider_claims WHERE provider_id=$1 AND owner=$2 RETURNING provider_id`, id, owner(r)).Scan(&exists)
 	if isNoRows(err) {
-		bad(w, 404, "حساب متصل پیدا نشد.")
-		return
+		var sexists string
+		err = tx.QueryRowContext(r.Context(), `DELETE FROM session_accounts WHERE id=$1 AND owner=$2 RETURNING id`, id, owner(r)).Scan(&sexists)
+		if isNoRows(err) {
+			bad(w, 404, "حساب متصل پیدا نشد.")
+			return
+		}
 	}
 	if err != nil {
 		failDB(w, err)

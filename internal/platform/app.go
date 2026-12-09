@@ -115,6 +115,8 @@ func (a *App) routes() {
 	mux.HandleFunc("GET /panel/state", a.authorized(a.state))
 	mux.HandleFunc("POST /panel/preferences", a.authorized(a.savePreferences))
 	mux.HandleFunc("POST /panel/accounts", a.authorized(a.connectAccount))
+	mux.HandleFunc("POST /panel/accounts/session", a.authorized(a.connectWithSession))
+	mux.HandleFunc("POST /panel/accounts/session/{id}/refresh", a.authorized(a.refreshSessionAccount))
 	mux.HandleFunc("DELETE /panel/accounts/{account}", a.authorized(a.disconnectAccount))
 	mux.HandleFunc("GET /panel/accounts/{account}/models", a.authorized(a.models))
 	mux.HandleFunc("POST /panel/session-archives", a.authorized(a.addArchive))

@@ -1,6 +1,3 @@
-# این override باعث می‌شه:
-#   1. app از Dockerfile.local (با mirrorهای چینی) build بشه
-#   2. فایل‌های token mount بشن
 services:
   app:
     build:
@@ -8,9 +5,5 @@ services:
       dockerfile: Dockerfile.local
     image: chatgptclone:local
     volumes:
-      # persist شدن فایل‌های token
       - ./session_tokens.txt:/app/session_tokens.txt
       - ./access_tokens.txt:/app/access_tokens.txt
-      - ./refresh_tokens.txt:/app/refresh_tokens.txt:ro
-      - ./free_tokens.txt:/app/free_tokens.txt:ro
-      - ./proxies.txt:/app/proxies.txt:ro
