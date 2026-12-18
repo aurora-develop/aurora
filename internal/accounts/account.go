@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"aurora/httpclient"
@@ -151,11 +152,16 @@ func (a *Account) InitClient() error {
 	return nil
 }
 
-// resolveTLSProfile 映射指纹画像名到 tls-client profile
+// resolveTLSProfile 映射指纹画像名到 tls-client profile。
+//
+// tls-client v1.18.1 内置的最新 Chrome TLS 画像为 chrome_154
+// (chrome_152 / chrome_150 / chrome_146 ... 仍在 MappedTLSClients 里)。
+// 旧画像名 "chrome_150" 统一升级到 154,保证默认通道永远用最新指纹。
 func resolveTLSProfile(name string) profiles.ClientProfile {
-	switch name {
-	case "chrome_150":
-		return profiles.Chrome_150
+	key := strings.ToLower(strings.TrimSpace(name))
+	switch key {
+	case "", "chrome", "chrome_latest", "chrome_150":
+		return profiles.Chrome_154
 	case "safari_16_0":
 		return profiles.Safari_16_0
 	case "safari_ios_18_5":
@@ -164,7 +170,9 @@ func resolveTLSProfile(name string) profiles.ClientProfile {
 		return profiles.Safari_IOS_17_0
 	case "safari_ipad_15_6":
 		return profiles.Safari_Ipad_15_6
-	default:
-		return profiles.Chrome_150
 	}
+	if profile, ok := profiles.MappedTLSClients[key]; ok {
+		return profile
+	}
+	return profiles.Chrome_154
 }

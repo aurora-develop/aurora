@@ -202,7 +202,7 @@ func (p *Pool) GetOrCreateTempAccount(token, userAgent string, proxyURL string) 
 		ScreenHeight:        1080,
 		HardwareConcurrency: 8,
 		Platform:            "Win32",
-		TLSProfileName:      "chrome_150",
+		TLSProfileName:      "chrome_154",
 	}
 	// 如果请求没传 User-Agent,用默认
 	if fp.UserAgent == "" {
