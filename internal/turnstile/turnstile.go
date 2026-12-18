@@ -559,7 +559,7 @@ func (s *turnstileSolver) initRuntime() {
 }
 
 func (s *turnstileSolver) buildWindow() map[string]any {
-	ua := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+	ua := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 	lang := "en-US"
 	languagesJoin := "en-US,en"
 	width := 1920
@@ -794,6 +794,10 @@ func (s *turnstileSolver) buildWindow() map[string]any {
 	}, []string{})
 	navigator["clipboard"] = withOrderedKeys(map[string]any{}, []string{})
 	navigator["xr"] = withOrderedKeys(map[string]any{}, []string{})
+	// Chrome 158 (Windows) 内置 PDF 插件表: 5 个 plugin / 2 个 mimeType。
+	plugins, mimeTypes := s.pluginTables()
+	navigator["plugins"] = plugins
+	navigator["mimeTypes"] = mimeTypes
 	navigator["storage"] = withOrderedKeys(map[string]any{
 		"estimate": vmFunc(func(args ...any) (any, error) {
 			return withOrderedKeys(map[string]any{
@@ -804,24 +808,40 @@ func (s *turnstileSolver) buildWindow() map[string]any {
 		}),
 	}, []string{})
 	if browserHints.sendClientHints {
+		// UA-CH (Chrome 158 / Windows)。
+		// sec-ch-ua 抓包顺序: Chromium, Not.A/Brand, Google Chrome → brands 同序。
+		brands := []any{
+			withOrderedKeys(map[string]any{"brand": "Chromium", "version": browserHints.versionMajor}, []string{}),
+			withOrderedKeys(map[string]any{"brand": "Not_A Brand", "version": "24"}, []string{}),
+			withOrderedKeys(map[string]any{"brand": "Google Chrome", "version": browserHints.versionMajor}, []string{}),
+		}
+		fullVersionList := []any{
+			withOrderedKeys(map[string]any{"brand": "Chromium", "version": browserHints.versionFull}, []string{}),
+			withOrderedKeys(map[string]any{"brand": "Not_A Brand", "version": "24.0.0.0"}, []string{}),
+			withOrderedKeys(map[string]any{"brand": "Google Chrome", "version": browserHints.versionFull}, []string{}),
+		}
 		navigator["userAgentData"] = withOrderedKeys(map[string]any{
-			"brands": []any{
-				withOrderedKeys(map[string]any{"brand": "Chromium", "version": browserHints.versionMajor}, []string{}),
-				withOrderedKeys(map[string]any{"brand": "Google Chrome", "version": browserHints.versionMajor}, []string{}),
-				withOrderedKeys(map[string]any{"brand": "Not_A Brand", "version": "24"}, []string{}),
-			},
+			"brands":   brands,
 			"mobile":   false,
 			"platform": browserHints.platformName,
 			"getHighEntropyValues": vmFunc(func(args ...any) (any, error) {
 				return withOrderedKeys(map[string]any{
+					"architecture":    browserHints.architecture,
+					"bitness":         "64",
+					"brands":          brands,
+					"fullVersionList": fullVersionList,
+					"mobile":          false,
+					"model":           "",
 					"platform":        browserHints.platformName,
 					"platformVersion": browserHints.platformVersion,
-					"architecture":    browserHints.architecture,
-					"model":           "",
 					"uaFullVersion":   browserHints.versionFull,
-				}, []string{}), nil
+					"wow64":           false,
+				}, []string{
+					"architecture", "bitness", "brands", "fullVersionList", "mobile",
+					"model", "platform", "platformVersion", "uaFullVersion", "wow64",
+				}), nil
 			}),
-		}, []string{})
+		}, []string{"brands", "mobile", "platform", "getHighEntropyValues"})
 	} else {
 		navigator["userAgentData"] = nil
 	}
@@ -1013,12 +1033,150 @@ func (s *turnstileSolver) buildWindow() map[string]any {
 	return window
 }
 
+// pluginTables 构造 Chrome 158 (Windows) 的 navigator.plugins / navigator.mimeTypes。
+//
+// 真实取值:
+//
+//	navigator.plugins.length = 5
+//	  0 PDF Viewer            1 Chrome PDF Viewer      2 Chromium PDF Viewer
+//	  3 Microsoft Edge PDF Viewer                        4 WebKit built-in PDF
+//	每个 plugin: filename="internal-pdf-viewer", description="Portable Document Format",
+//	length=2, item(0)="application/pdf", item(1)="text/pdf"
+//	navigator.mimeTypes.length = 2
+//	  0 application/pdf (suffixes "pdf")  1 text/pdf (suffixes "pdf")
+//
+// enabledPlugin 只回填 name/filename,避免 map 自引用导致 JSON.stringify 递归。
+func (s *turnstileSolver) pluginTables() (map[string]any, map[string]any) {
+	pluginNames := []string{
+		"PDF Viewer",
+		"Chrome PDF Viewer",
+		"Chromium PDF Viewer",
+		"Microsoft Edge PDF Viewer",
+		"WebKit built-in PDF",
+	}
+	mimeDefs := []struct {
+		typ      string
+		suffixes string
+	}{
+		{"application/pdf", "pdf"},
+		{"text/pdf", "pdf"},
+	}
+
+	mimeEntry := func(index int, pluginName string, mimeIndex int) map[string]any {
+		def := mimeDefs[mimeIndex]
+		enabled := withOrderedKeys(map[string]any{
+			"name":     pluginName,
+			"filename": "internal-pdf-viewer",
+		}, []string{"name", "filename"})
+		return withOrderedKeys(map[string]any{
+			"type":          def.typ,
+			"suffixes":      def.suffixes,
+			"description":   "Portable Document Format",
+			"enabledPlugin": enabled,
+		}, []string{"type", "suffixes", "description", "enabledPlugin"})
+	}
+
+	plugins := make([]map[string]any, 0, len(pluginNames))
+	for _, name := range pluginNames {
+		entry := withOrderedKeys(map[string]any{
+			"name":        name,
+			"filename":    "internal-pdf-viewer",
+			"description": "Portable Document Format",
+		}, []string{"0", "1", "name", "filename", "description", "length"})
+		for i := range mimeDefs {
+			entry[strconv.Itoa(i)] = mimeEntry(i, name, i)
+		}
+		entry["length"] = float64(len(mimeDefs))
+		entry["item"] = vmFunc(func(args ...any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			idx := toIntIndex(args[0])
+			if idx < 0 || idx >= len(mimeDefs) {
+				return nil, nil
+			}
+			return entry[strconv.Itoa(idx)], nil
+		})
+		entry["namedItem"] = vmFunc(func(args ...any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			want := s.jsToString(args[0])
+			for i, def := range mimeDefs {
+				if def.typ == want {
+					return entry[strconv.Itoa(i)], nil
+				}
+			}
+			return nil, nil
+		})
+		plugins = append(plugins, entry)
+	}
+
+	pluginArray := withOrderedKeys(map[string]any{}, []string{"0", "1", "2", "3", "4", "length", "item", "namedItem", "refresh"})
+	for i, entry := range plugins {
+		pluginArray[strconv.Itoa(i)] = entry
+	}
+	pluginArray["length"] = float64(len(plugins))
+	pluginArray["item"] = vmFunc(func(args ...any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		idx := toIntIndex(args[0])
+		if idx < 0 || idx >= len(plugins) {
+			return nil, nil
+		}
+		return plugins[idx], nil
+	})
+	pluginArray["namedItem"] = vmFunc(func(args ...any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		want := s.jsToString(args[0])
+		for _, entry := range plugins {
+			if s.jsToString(entry["name"]) == want {
+				return entry, nil
+			}
+		}
+		return nil, nil
+	})
+	pluginArray["refresh"] = vmFunc(func(args ...any) (any, error) { return nil, nil })
+
+	mimeArray := withOrderedKeys(map[string]any{}, []string{"0", "1", "length", "item", "namedItem"})
+	for i := range mimeDefs {
+		mimeArray[strconv.Itoa(i)] = mimeEntry(i, pluginNames[0], i)
+	}
+	mimeArray["length"] = float64(len(mimeDefs))
+	mimeArray["item"] = vmFunc(func(args ...any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		idx := toIntIndex(args[0])
+		if idx < 0 || idx >= len(mimeDefs) {
+			return nil, nil
+		}
+		return mimeArray[strconv.Itoa(idx)], nil
+	})
+	mimeArray["namedItem"] = vmFunc(func(args ...any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		want := s.jsToString(args[0])
+		for i, def := range mimeDefs {
+			if def.typ == want {
+				return mimeArray[strconv.Itoa(i)], nil
+			}
+		}
+		return nil, nil
+	})
+	return pluginArray, mimeArray
+}
+
 func deriveBrowserHints(ua, platform, vendor string) browserHints {
 	fp := browserfp.Get()
 	hints := browserHints{
 		sendClientHints: true,
-		versionMajor:    "150",
-		versionFull:     "150.0.0.0",
+		versionMajor:    "158",
+		versionFull:     "158.0.0.0",
 		platformName:    "Windows",
 		platformVersion: "10.0.0",
 		architecture:    "x86_64",
@@ -1245,8 +1403,7 @@ func (s *turnstileSolver) jsGetProp(obj any, prop any) any {
 			}
 		}
 		return value[propKey]
-	case []any:
-		if s.jsToString(prop) == "length" {
+	case []any:		if s.jsToString(prop) == "length" {
 			return float64(len(value))
 		}
 		index := toIntIndex(prop)

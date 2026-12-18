@@ -8,6 +8,8 @@ Aurora 将 ChatGPT Web 后端能力转换为类 OpenAI API，支持聊天、Resp
 
 完整接口、鉴权、token 换取和 curl 示例请查看：[API.md](API.md)
 
+上游网页端协议（请求头 / 请求体 / 指纹 / 遥测 / 加密 token）的当前对齐版本见：[WIRE-2026-12.md](WIRE-2026-12.md)
+
 ## 功能
 
 - OpenAI 风格的 `/v1/chat/completions`，支持流式和非流式返回，支持 `temperature`/`top_p`/`max_tokens`/`stop`/`reasoning_effort`/`response_format`/`stream_options.include_usage` 等参数。

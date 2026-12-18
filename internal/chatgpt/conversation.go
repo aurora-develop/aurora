@@ -7,12 +7,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"aurora/httpclient"
 	"aurora/internal/accounts"
+	"aurora/internal/browserfp"
+	"aurora/internal/telemetry"
 	chatgpt_types "aurora/typings/chatgpt"
 	official_types "aurora/typings/official"
 )
@@ -47,20 +50,27 @@ func POSTConversationInit(client httpclient.AuroraHttpClient, account *accounts.
 	header := createBaseHeaderForState(state)
 	header.Set("Accept", "*/*")
 	header.Set("Content-Type", "application/json")
+	header.Set("Oai-Client-Session", telemetry.Default().HeaderValue())
+	header.Set("X-Openai-Rate-Limit-Join-Workspace-Composer", "1")
 	header.Set("X-Openai-Target-Path", targetPath)
 	header.Set("X-Openai-Target-Route", targetPath)
 	if account != nil && account.Type == accounts.TypeNoAuth && account.Token != "" {
 		header.Set("Oai-Device-Id", account.Token)
+		header.Set("Oai-Did", account.Token)
 	}
 	if account != nil && !(account.Type == accounts.TypeNoAuth) && account.Token != "" {
 		header.Set("Authorization", "Bearer "+account.Token)
 	}
 	setTeamAccountHeader(header, account)
+	// 抓包: system_hints/gizmo_id 显式为 null, timezone 取浏览器所在时区。
 	payload := map[string]any{
-		"requested_default_model": nil,
 		"conversation_id":         nil,
-		"timezone_offset_min":     -480,
 		"conversation_origin":     nil,
+		"gizmo_id":                nil,
+		"requested_default_model": nil,
+		"system_hints":            nil,
+		"timezone":                conversationTimezone(),
+		"timezone_offset_min":     conversationTimezoneOffset(),
 	}
 	bodyJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -92,31 +102,42 @@ func getConduitTokenWithState(client httpclient.AuroraHttpClient, message chatgp
 	if parentMessageID == "" {
 		parentMessageID = "client-created-root"
 	}
+	// 抓包 (2026-12-18) 的 /f/conversation/prepare 字段集合:
+	// 已移除 conversation_mode / system_hints / supports_buffering,
+	// 新增 browser_context / is_do_not_remember / client_prepare_draft_length。
 	payload := map[string]interface{}{
-		"action":                  "next",
-		"parent_message_id":       parentMessageID,
-		"model":                   conversationPrepareModel(message.Model),
-		"client_prepare_state":    string(prepareState),
-		"client_prepare_dispatch": "debounced",
-		"client_prepare_source":   "composer_editor_state",
-		"timezone_offset_min":     message.TimezoneOffsetMin,
-		"timezone":                "America/Los_Angeles",
-		"conversation_mode":       map[string]string{"kind": "primary_assistant"},
-		"system_hints":            append([]string(nil), message.SystemHints...),
-		"supports_buffering":      true,
-		"supported_encodings":     []string{"v1"},
-		"client_contextual_info":  conversationPrepareClientContext(message),
-		"local_function_names":    []string{"local.continue_in_work"},
+		"action":                   "next",
+		"model":                    conversationPrepareModel(message.Model),
+		"parent_message_id":        parentMessageID,
+		"timezone":                 conversationTimezone(),
+		"timezone_offset_min":      conversationTimezoneOffset(),
+		"is_do_not_remember":       message.HistoryAndTrainingDisabled,
+		"client_contextual_info":   chatgpt_types.ConversationContextualInfo(message.ClientContextualInfo, false),
+		"browser_context":          map[string]string{"instance_id": oaiBrowserInstance},
+		"supported_encodings":      []string{"v1"},
+		"client_prepare_state":     string(prepareState),
+		"client_prepare_dispatch":  "debounced",
+		"client_prepare_source":    "composer_editor_state",
+		"local_function_names":     []string{"local.continue_in_work"},
+		"client_prepare_draft_length": len([]rune(conversationPartialText(message))),
 	}
 	if prepareState == PrepareStateSent || prepareState == PrepareStateSuccess {
+		draft := conversationPartialText(message)
 		payload["partial_query"] = map[string]interface{}{
 			"id":      uuid.NewString(),
 			"author":  map[string]string{"role": "user"},
-			"content": map[string]interface{}{"content_type": "text", "parts": []string{conversationPartialText(message)}},
+			"content": map[string]interface{}{"content_type": "text", "parts": []string{draft}},
 		}
+		// 抓包: 上下文变化触发的 prepare 用 immediate + context_change。
+		payload["client_prepare_dispatch"] = "immediate"
+		payload["client_prepare_source"] = "context_change"
 	}
 	if message.ConversationID != "" {
 		payload["conversation_id"] = message.ConversationID
+	}
+	// system_hints 仅在有值时下发 (reason / picture_v2);抓包的普通对话没有该字段。
+	if len(message.SystemHints) > 0 {
+		payload["system_hints"] = append([]string(nil), message.SystemHints...)
 	}
 	bodyJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -206,6 +227,25 @@ func conversationPrepareModel(model string) string {
 	return model
 }
 
+// conversationTimezone 返回浏览器指纹里的 IANA 时区 (抓包: Asia/Shanghai)。
+func conversationTimezone() string {
+	if fp := browserfp.Get(); fp != nil && fp.Timezone != "" {
+		return fp.Timezone
+	}
+	return "Asia/Shanghai"
+}
+
+// conversationTimezoneOffset 返回 getTimezoneOffset() 语义的分钟数
+// (东八区 = -480,与浏览器一致)。
+func conversationTimezoneOffset() int {
+	loc, err := time.LoadLocation(conversationTimezone())
+	if err != nil {
+		return -480
+	}
+	_, offsetSeconds := time.Now().In(loc).Zone()
+	return -offsetSeconds / 60
+}
+
 func conversationPartialText(message chatgpt_types.ChatGPTRequest) string {
 	for i := len(message.Messages) - 1; i >= 0; i-- {
 		msg := message.Messages[i]
@@ -239,10 +279,11 @@ func conversationPrepareClientContext(message chatgpt_types.ChatGPTRequest) map[
 }
 
 func sanitizeConversationCompletionRequest(message chatgpt_types.ChatGPTRequest) chatgpt_types.ChatGPTRequest {
+	// 线上协议已不含 enable_message_followups / supports_buffering /
+	// supported_encodings 这些开关;supported_encodings 由 MarshalWire 统一写 ["v1"]。
 	message.EnableMessageFollowups = false
 	message.SupportsBuffering = false
 	message.SupportedEncodings = nil
-	message.ClientContextualInfo = nil
 	message.ThinkingEffort = normalizeThinkingEffort(message.ThinkingEffort)
 	return message
 }
@@ -289,7 +330,7 @@ func POSTconversationPreparedWithState(client httpclient.AuroraHttpClient, messa
 	if API_REVERSE_PROXY != "" {
 		apiUrl = API_REVERSE_PROXY
 	}
-	body_json, err := json.Marshal(message)
+	body_json, err := message.MarshalWire(oaiBrowserInstance)
 	if err != nil {
 		return &http.Response{}, err
 	}

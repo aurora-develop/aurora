@@ -803,7 +803,7 @@ func TestImagePrepareUsesPictureV2AndComposerStateFields(t *testing.T) {
 	if payload["client_prepare_source"] != "composer_editor_state" {
 		t.Fatalf("client_prepare_source = %#v, want composer_editor_state", payload["client_prepare_source"])
 	}
-	if payload["timezone_offset_min"] != float64(420) || payload["timezone"] != "America/Los_Angeles" {
+	if payload["timezone_offset_min"] != float64(-480) || payload["timezone"] != "Asia/Shanghai" {
 		t.Fatalf("timezone fields changed: offset=%#v timezone=%#v", payload["timezone_offset_min"], payload["timezone"])
 	}
 	hints, ok := payload["system_hints"].([]interface{})
@@ -871,37 +871,50 @@ func TestCreateBaseHeaderMatchesWebClientShape(t *testing.T) {
 	first := createBaseHeader()
 	second := createBaseHeader()
 
-	// 对齐 conversation.txt 2026-06 抓包:英文浏览器 (en-US,en)
-	if first["Oai-Language"] != "en-US" {
-		t.Fatalf("Oai-Language = %q, want en-US", first["Oai-Language"])
+	// 对齐 2026-12-18 HAR:Codex WebView / Chrome 158 / zh-CN
+	if first["Oai-Language"] != "zh-CN" {
+		t.Fatalf("Oai-Language = %q, want zh-CN", first["Oai-Language"])
 	}
-	if first["Accept-Language"] != "en-US,en;q=0.9" {
-		t.Fatalf("Accept-Language = %q, want en-US,en;q=0.9", first["Accept-Language"])
+	if first["Accept-Language"] != "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7" {
+		t.Fatalf("Accept-Language = %q, want zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7", first["Accept-Language"])
 	}
-	// UA must be the Chrome 150 variant to match sec-ch-ua="Google Chrome";"v="150"
+	// UA 必须与 sec-ch-ua 的 Chrome 158 一致
 	ua := first["User-Agent"]
-	if !strings.Contains(ua, "Chrome/150.") {
-		t.Fatalf("User-Agent = %q, want Chrome 150 to match sec-ch-ua=Chrome 150", ua)
+	if !strings.Contains(ua, "Chrome/158.") {
+		t.Fatalf("User-Agent = %q, want Chrome 158 to match sec-ch-ua=Chrome 158", ua)
 	}
 	if strings.Contains(ua, "Edg/") {
-		t.Fatalf("User-Agent = %q, must not be Edge variant (conversation.txt uses Chrome)", ua)
+		t.Fatalf("User-Agent = %q, must not be Edge variant", ua)
 	}
 	if first["Oai-Device-Id"] == "" || first["Oai-Device-Id"] != second["Oai-Device-Id"] {
 		t.Fatalf("Oai-Device-Id should be stable across headers: first=%q second=%q", first["Oai-Device-Id"], second["Oai-Device-Id"])
 	}
+	if first["Oai-Did"] != first["Oai-Device-Id"] {
+		t.Fatalf("Oai-Did = %q, want same as Oai-Device-Id %q", first["Oai-Did"], first["Oai-Device-Id"])
+	}
 	if first["Oai-Session-Id"] == "" || first["Oai-Session-Id"] != second["Oai-Session-Id"] {
 		t.Fatalf("Oai-Session-Id should be stable across headers: first=%q second=%q", first["Oai-Session-Id"], second["Oai-Session-Id"])
 	}
-	// 对齐 2026-06-26 浏览器抓包
-	if first["Oai-Client-Version"] != "prod-46437587156517d920436051cb9ab60a95f0503a" {
-		t.Fatalf("Oai-Client-Version = %q, want prod-46437587156517d920436051cb9ab60a95f0503a", first["Oai-Client-Version"])
+	// 2026-12 客户端已移除 oai-client-version / oai-client-build-number
+	if first["Oai-Client-Version"] != "" {
+		t.Fatalf("Oai-Client-Version = %q, want empty (removed in Codex WebView build)", first["Oai-Client-Version"])
 	}
-	if first["Oai-Client-Build-Number"] != "7823760" {
-		t.Fatalf("Oai-Client-Build-Number = %q, want 7823760", first["Oai-Client-Build-Number"])
+	if first["Oai-Client-Build-Number"] != "" {
+		t.Fatalf("Oai-Client-Build-Number = %q, want empty (removed in Codex WebView build)", first["Oai-Client-Build-Number"])
 	}
-	// sec-ch-ua 必须跟 UA 一致(都是 Chrome 150)
-	if first["Sec-Ch-Ua"] != `"Chromium";v="150", "Google Chrome";v="150", "Not/A)Brand";v="99"` {
-		t.Fatalf("Sec-Ch-Ua = %q, want Chrome 150", first["Sec-Ch-Ua"])
+	// Codex WebView 标记
+	if first["Originator"] != "Codex Browser" {
+		t.Fatalf("Originator = %q, want Codex Browser", first["Originator"])
+	}
+	if first["X-Openai-Web-Frontend"] != "codex_webview" {
+		t.Fatalf("X-Openai-Web-Frontend = %q, want codex_webview", first["X-Openai-Web-Frontend"])
+	}
+	if first["X-Openai-Codex-Window-Type"] != "browser" {
+		t.Fatalf("X-Openai-Codex-Window-Type = %q, want browser", first["X-Openai-Codex-Window-Type"])
+	}
+	// sec-ch-ua 必须跟 UA 一致(都是 Chrome 158)
+	if first["Sec-Ch-Ua"] != `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"` {
+		t.Fatalf("Sec-Ch-Ua = %q, want Chrome 158", first["Sec-Ch-Ua"])
 	}
 }
 
@@ -939,8 +952,16 @@ func TestPrepareConversationConduitUsesClientState(t *testing.T) {
 	if payload["parent_message_id"] != "parent-state" {
 		t.Fatalf("parent_message_id = %#v, want parent-state", payload["parent_message_id"])
 	}
-	if payload["supports_buffering"] != true {
-		t.Fatalf("supports_buffering = %#v, want prepare capability", payload["supports_buffering"])
+	// 2026-12 协议: 不再发送 supports_buffering,改为 browser_context + is_do_not_remember
+	if _, ok := payload["supports_buffering"]; ok {
+		t.Fatalf("supports_buffering should be removed from prepare body: %#v", payload["supports_buffering"])
+	}
+	if payload["is_do_not_remember"] != true {
+		t.Fatalf("is_do_not_remember = %#v, want true (ENABLE_HISTORY 未设置)", payload["is_do_not_remember"])
+	}
+	browserContext, ok := payload["browser_context"].(map[string]interface{})
+	if !ok || browserContext["instance_id"] == "" {
+		t.Fatalf("browser_context.instance_id missing: %#v", payload["browser_context"])
 	}
 	if _, ok := payload["supported_encodings"].([]interface{}); !ok {
 		t.Fatalf("supported_encodings missing: %#v", payload)
@@ -948,6 +969,9 @@ func TestPrepareConversationConduitUsesClientState(t *testing.T) {
 	contextInfo, ok := payload["client_contextual_info"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("client_contextual_info missing: %#v", payload)
+	}
+	if contextInfo["app_surface"] != "codex_browser" {
+		t.Fatalf("app_surface = %#v, want codex_browser", contextInfo["app_surface"])
 	}
 	loaded, ok := contextInfo["time_since_loaded"].(float64)
 	if !ok || loaded < 2 || loaded > 5 {
@@ -968,6 +992,7 @@ func TestConversationCompletionOmitsRiskyCapabilityFields(t *testing.T) {
 	request.SupportedEncodings = []string{"v1"}
 	request.ClientContextualInfo = map[string]interface{}{"app_name": "chatgpt.com"}
 	request.ThinkingEffort = "extended"
+	request.AddMessage("user", "hello")
 
 	response, err := POSTconversationPreparedWithState(client, request, &accounts.Account{}, nil, "", "conduit", "trace", NewChatClientState())
 	if err != nil {
@@ -981,20 +1006,49 @@ func TestConversationCompletionOmitsRiskyCapabilityFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(client.body), &payload); err != nil {
 		t.Fatalf("completion body is invalid json: %v", err)
 	}
-	for _, key := range []string{"enable_message_followups", "supports_buffering", "supported_encodings", "client_contextual_info"} {
+	// 2026-12 线上协议已删除这些字段
+	for _, key := range []string{"enable_message_followups", "supports_buffering", "thinking_effort", "conversation_mode", "paragen_cot_summary_display_override", "force_parallel_switch"} {
 		if _, ok := payload[key]; ok {
 			t.Fatalf("completion request unexpectedly includes %s: %#v", key, payload[key])
 		}
 	}
+	// 必须带上的新字段
 	if payload["client_prepare_state"] != "success" {
 		t.Fatalf("client_prepare_state = %#v, want success", payload["client_prepare_state"])
 	}
-	if payload["thinking_effort"] != "extended" {
-		t.Fatalf("thinking_effort = %#v, want extended", payload["thinking_effort"])
+	encodings, ok := payload["supported_encodings"].([]interface{})
+	if !ok || len(encodings) != 1 || encodings[0] != "v1" {
+		t.Fatalf("supported_encodings = %#v, want [v1]", payload["supported_encodings"])
+	}
+	attribution, ok := payload["turn_attribution"].(map[string]interface{})
+	if !ok || attribution["turn_trigger"] != "composer" {
+		t.Fatalf("turn_attribution = %#v, want turn_trigger=composer", payload["turn_attribution"])
+	}
+	if _, ok := payload["browser_context"].(map[string]interface{}); !ok {
+		t.Fatalf("browser_context missing: %#v", payload["browser_context"])
+	}
+	if _, ok := payload["genui_state_snapshots"].([]interface{}); !ok {
+		t.Fatalf("genui_state_snapshots missing: %#v", payload["genui_state_snapshots"])
+	}
+	if payload["supports_bazaar_bottom_staging"] != true || payload["supports_bazaar_ad_follow_ups"] != true {
+		t.Fatalf("bazaar capability flags missing: %#v", payload)
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("messages empty: %#v", payload)
+	}
+	msg := messages[len(messages)-1].(map[string]interface{})
+	if msg["recipient"] != "all" || msg["status"] != "finished_successfully" {
+		t.Fatalf("message wire fields wrong: %#v", msg)
+	}
+	metadata, _ := msg["metadata"].(map[string]interface{})
+	if _, ok := metadata["automation_creation_attribution"]; !ok {
+		t.Fatalf("automation_creation_attribution missing on user message: %#v", metadata)
 	}
 }
 
 func TestConversationCompletionNormalizesThinkingEffort(t *testing.T) {
+	// thinking_effort 已不在线上请求体里,只保留内部归一化行为。
 	for _, tt := range []struct {
 		input string
 		want  string
@@ -1004,29 +1058,9 @@ func TestConversationCompletionNormalizesThinkingEffort(t *testing.T) {
 		{input: "high", want: "max"},
 		{input: "turbo", want: "standard"},
 	} {
-		t.Run(tt.input, func(t *testing.T) {
-			client := &fakeAuroraClient{
-				response: &http.Response{
-					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader("")),
-				},
-			}
-			request := chatGPTRequestForTest()
-			request.ThinkingEffort = tt.input
-
-			_, err := POSTconversationPreparedWithState(client, request, &accounts.Account{}, nil, "", "conduit", "trace", NewChatClientState())
-			if err != nil {
-				t.Fatalf("POSTconversationPreparedWithState returned error: %v", err)
-			}
-
-			var payload map[string]interface{}
-			if err := json.Unmarshal([]byte(client.body), &payload); err != nil {
-				t.Fatalf("completion body is invalid json: %v", err)
-			}
-			if payload["thinking_effort"] != tt.want {
-				t.Fatalf("thinking_effort = %#v, want %q", payload["thinking_effort"], tt.want)
-			}
-		})
+		if got := normalizeThinkingEffort(tt.input); got != tt.want {
+			t.Fatalf("normalizeThinkingEffort(%q) = %q, want %q", tt.input, got, tt.want)
+		}
 	}
 }
 

@@ -22,7 +22,7 @@ func TestJSDateToStringPadsDayOfMonth(t *testing.T) {
 func TestBuild25_MatchesSample(t *testing.T) {
 	stableRand := rand.New(rand.NewSource(42))
 	opts := Options{
-		UserAgent:           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+		UserAgent:           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
 		Languages:           []string{"en-US", "en"},
 		Platform:            "Win32",
 		ScreenWidth:         1920,
@@ -34,6 +34,7 @@ func TestBuild25_MatchesSample(t *testing.T) {
 		PageOpenedSeconds:   6574.8986000000015,
 		JSHeapSizeLimit:     4294967296,
 		HardwareConcurrency: 8,
+		ScriptURL:           "https://chatgpt.com/cdn-cgi/challenge-platform/scripts/jsd/api.js?onload=jsdOnload",
 		Rand:                stableRand,
 	}
 	got := Build25(opts)
@@ -90,9 +91,9 @@ func TestBuild25_MatchesSample(t *testing.T) {
 	if got[4] != opts.UserAgent {
 		t.Errorf("[4]: got %v", got[4])
 	}
-	// [5]: SDK script URL (NOT null)
-	if got[5] != "https://chatgpt.com/backend-api/sentinel/sdk.js" {
-		t.Errorf("[5]: got %v want SDK URL", got[5])
+	// [5]: 抓包里的 script src
+	if got[5] != opts.ScriptURL {
+		t.Errorf("[5]: got %v want %v", got[5], opts.ScriptURL)
 	}
 	// [6]: buildID
 	if got[6] != opts.BuildID {

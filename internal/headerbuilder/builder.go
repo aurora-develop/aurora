@@ -3,7 +3,6 @@ package headerbuilder
 import (
 	"aurora/httpclient"
 	"aurora/internal/accounts"
-	"aurora/internal/browserfp"
 	"aurora/util"
 	"strings"
 )
@@ -28,17 +27,21 @@ func (b *Builder) Build() httpclient.AuroraHeaders {
 // ── 基础 header ──
 
 // WithBaseHeaders 设置浏览器基础 header（Accept, Origin, sec-ch-ua 等）。
+//
+// 对齐 2026-12-18 chatgpt.com HAR (Codex WebView / Chrome 158):
+// 该版本不再发送 oai-client-build-number / oai-client-version,
+// 改为 originator + x-openai-web-frontend + x-openai-codex-window-type 标记前端形态。
 func (b *Builder) WithBaseHeaders(conversationID string) *Builder {
 	b.header.Set("Accept", "*/*")
-	b.header.Set("Accept-Language", "en-US,en;q=0.9")
-	b.header.Set("Oai-Language", "en-US")
+	b.header.Set("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+	b.header.Set("Oai-Language", "zh-CN")
 	b.header.Set("Origin", "https://chatgpt.com")
 	if conversationID != "" {
 		b.header.Set("Referer", "https://chatgpt.com/c/"+conversationID)
 	} else {
 		b.header.Set("Referer", "https://chatgpt.com/")
 	}
-	b.header.Set("Sec-Ch-Ua", `"Chromium";v="150", "Google Chrome";v="150", "Not/A)Brand";v="99"`)
+	b.header.Set("Sec-Ch-Ua", `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"`)
 	b.header.Set("Sec-Ch-Ua-Mobile", "?0")
 	b.header.Set("Sec-Ch-Ua-Platform", `"Windows"`)
 	b.header.Set("Priority", "u=1, i")
@@ -46,12 +49,12 @@ func (b *Builder) WithBaseHeaders(conversationID string) *Builder {
 	b.header.Set("Sec-Fetch-Mode", "cors")
 	b.header.Set("Sec-Fetch-Site", "same-origin")
 	b.header.Set("User-Agent", util.FixedUserAgent)
-	b.header.Set("Oai-Client-Build-Number", "7823760")
-	if fp := browserfp.Get(); fp != nil {
-		b.header.Set("Oai-Client-Version", fp.BuildID)
-	} else {
-		b.header.Set("Oai-Client-Version", browserfp.DefaultBuildID)
-	}
+	// Codex WebView 客户端标记 (2026-12 起替代 oai-client-version)
+	b.header.Set("Originator", "Codex Browser")
+	b.header.Set("X-Openai-Web-Frontend", "codex_webview")
+	b.header.Set("X-Openai-Codex-Window-Type", "browser")
+	b.header.Set("X-Openai-Rate-Limit-Join-Workspace", "1")
+	b.header.Set("X-Openai-Rejoin-Pro-Cta", "1")
 	return b
 }
 
@@ -64,10 +67,28 @@ func (b *Builder) WithUserAgent(ua string) *Builder {
 }
 
 // WithDeviceID 设置设备 ID。
+// 2026-12 版本的客户端同时发送 oai-device-id 与 oai-did 两个同名 header。
 func (b *Builder) WithDeviceID(deviceID string) *Builder {
 	if deviceID != "" {
 		b.header.Set("Oai-Device-Id", deviceID)
+		b.header.Set("Oai-Did", deviceID)
 	}
+	return b
+}
+
+// WithClientSession 设置 oai-client-session 遥测会话 header。
+// 值形如 {"client_session_id":"...","client_session_start_ts":1797611912412}。
+func (b *Builder) WithClientSession(value string) *Builder {
+	if value != "" {
+		b.header.Set("Oai-Client-Session", value)
+	}
+	return b
+}
+
+// WithComposerRateLimit 设置 composer 相关的 workspace header
+// (只在 conversation/init、f/conversation、f/conversation/prepare 上出现)。
+func (b *Builder) WithComposerRateLimit() *Builder {
+	b.header.Set("X-Openai-Rate-Limit-Join-Workspace-Composer", "1")
 	return b
 }
 
@@ -198,11 +219,37 @@ func (b *Builder) WithTurnTraceID(id string) *Builder {
 
 // ── Conversation 特有 header ──
 
+// WithTurnHeaders 设置 composer → turn 链路的客户端能力 header
+// (对齐抓包: oai-genui-client-actions / x-oai-mcp-form-version / x-openai-beacon-*)。
+func (b *Builder) WithTurnHeaders() *Builder {
+	b.header.Set("Oai-Genui-Client-Actions",
+		"open_entity_detail,run_plugin_tool,run_action_plugin,launch_ecosystem_widget,"+
+			"open_chatgpt_plan_review,open_chatgpt_plan_review_direct,"+
+			"open_chatgpt_plan_review_preferred_pro_tier,use_music_player")
+	b.header.Set("X-Oai-Mcp-Form-Version", "2")
+	b.header.Set("X-Openai-Beacon-Dot-Drafts", "1")
+	b.header.Set("X-Openai-Beacon-Dot-Handoff", "2")
+	b.header.Set("X-Openai-Beacon-Google-Auth", "1")
+	b.header.Set("X-Openai-Beacon-Workspace-Discovery-Plugin-Usage", "1")
+	return b
+}
+
+// WithStreamingHeaders 设置 SSE 流式请求的 header
+// (抓包里 oai-echo-logs 为空串,并声明 gzip 压缩的 SSE 帧)。
+func (b *Builder) WithStreamingHeaders() *Builder {
+	b.header.Set("Oai-Echo-Logs", "")
+	b.header.Set("X-Openai-Web-Sse-Compression", "gzip")
+	return b
+}
+
 // WithConversationHeaders 设置 conversation 请求特有的 header。
 func (b *Builder) WithConversationHeaders(targetPath string) *Builder {
 	if strings.HasSuffix(targetPath, "/f/conversation") && !strings.HasSuffix(targetPath, "/prepare") {
-		b.header.Set("Oai-Echo-Logs", "0,943,1,65876,0,68124,1,68930")
-		b.header.Set("Oai-Telemetry", "[1,null]")
+		b.WithTurnHeaders()
+		b.WithStreamingHeaders()
+	}
+	if strings.HasSuffix(targetPath, "/f/conversation/prepare") {
+		b.WithTurnHeaders()
 	}
 	return b
 }

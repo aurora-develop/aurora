@@ -163,11 +163,20 @@ func (c *Config) envFlags() [4]int {
 	return [4]int{0, 0, 0, 0}
 }
 
+// pageLoadAt 模拟页面加载时刻:进程启动时固定,
+// 保证同一进程所有 token 的 performance.timeOrigin 一致、performance.now() 递增。
+var pageLoadAt = time.Now().Add(-time.Duration(60+mathrand.Intn(600)) * time.Second)
+
+// pagePerformanceNowMS 返回模拟的 performance.now() (毫秒, 含小数)。
+func pagePerformanceNowMS() float64 {
+	return float64(time.Since(pageLoadAt).Nanoseconds()) / 1e6
+}
+
 // buildConfig 构造 25 元素 fingerprint config (覆盖 [3]/[9]/[14])。
 //
-// 走 internal/fingerprint.Build25 拿到真实浏览器形态(对齐 2026-06-24 chatgpt.com 抓包),
+// 走 internal/fingerprint.Build25 拿到真实浏览器形态,
 // 然后覆盖 PoW 的 [3] nonce、[9] elapsed, 以及 [14] device_id。
-func (c *Config) buildConfig(rng *mathRand, attempt *int, elapsedMs *int64) []any {
+func (c *Config) buildConfig(rng *mathRand, attempt *int, elapsedMs *float64) []any {
 	// 把 c 的字段映射成 fingerprint.Options;rng 注入保持 deterministic
 	opts := fingerprint.Options{
 		UserAgent:           c.UserAgent,
@@ -178,7 +187,12 @@ func (c *Config) buildConfig(rng *mathRand, attempt *int, elapsedMs *int64) []an
 		JSHeapSizeLimit:     c.JSHeapSizeLimit,
 		BuildID:             c.BuildID,
 		Timezone:            c.Timezone,
+		PerfNowMs:           pagePerformanceNowMS(),
+		DeviceID:            c.DeviceID,
 		Rand:                rng,
+	}
+	if opts.BuildID == "" {
+		opts.BuildID = browserfp.DefaultBuildID
 	}
 	// 如果 Languages 是 "en-US,en" 字符串形式,拆成 []string
 	if c.Languages != "" {
@@ -189,24 +203,16 @@ func (c *Config) buildConfig(rng *mathRand, attempt *int, elapsedMs *int64) []an
 
 	config := fingerprint.Build25(opts)
 
-	// [3] / [9] 覆盖:PoW 阶段用 nonce(int) 和 elapsedMs(int64)
+	// [3] / [9] 覆盖:
+	//   requirements 阶段 → [3]=1, [9]=performance.now()-t0 (float32 精度)
+	//   PoW 阶段          → [3]=尝试次数, [9]=Math.round(elapsed)
 	if attempt != nil {
 		config[3] = *attempt
-	} else {
-		// requirements 阶段:对齐 sdk.deob.pretty.js:413 `n[3] = 1`(固定 int 1,
-		// 不是 Math.random)。requirements token 不跑 PoW,只是固定一个
-		// 标记让服务端验设备形态。
-		config[3] = 1
 	}
 	if elapsedMs != nil {
 		config[9] = *elapsedMs
-	} else {
-		// requirements 阶段:[9] 是 performance.now() - t0 的一次性测时;
-		// 这里不传 elapsedMs 时沿用 fingerprint 的 Math.random()(float),
-		// 跟 SDK 行为一致(SDK 也不传)。
-		config[9] = c.rngFloat(rng)
 	}
-	// [14] device_id — 浏览器 SDK 用 localStorage 中存储的 device_id,
+	// [14] device_id — 浏览器 SDK 用本地存储的 device_id,
 	// 必须是非空 UUID, 否则服务器识别为空设备 → mini 池。
 	if c.DeviceID != "" {
 		config[14] = c.DeviceID
@@ -246,23 +252,33 @@ func splitLangList(s string) []string {
 // 注意:requirements token **不跑 PoW**(proof token 才跑);这里只是
 // 一次性拼一份带时间戳的 config 让服务端验设备形态。
 func (c *Config) GenerateRequirementsToken() string {
+	// 对齐 c()/d():[3]=1, [9]=performance.now()-t0,
+	// 且该测时值在浏览器里以 float32 精度落地(如 0.5999999046325684)。
+	t0 := time.Now()
 	rng := mathRandNew(time.Now().UnixNano())
-	// 对齐浏览器: requirements 阶段 [9] = Math.random(), 不是 elapsed
-	// (elapsed 只在 PoW 迭代阶段使用)
 	config := c.buildConfig(rng, nil, nil)
 	config[3] = 1
+	// 浏览器里 c() 要枚举 document.scripts / Object.keys(window),耗时 0.1~0.9ms;
+	// Go 侧同样逻辑几乎为 0,补一个同量级的基线和真实测量值。
+	base := 0.1 + rng.Float64()*0.8
+	measured := float64(time.Since(t0).Microseconds()) / 1000.0
+	config[9] = float64(float32(measured + base))
 	encoded := EncodeConfig(config)
 	return PrefixRequirements + encoded + Suffix
 }
 
 // SolveProofOfWork 按服务端挑战求解 proof token (gAAAAAB 前缀 + FNV-1a 哈希)。
-// [13]/[17] 时间自洽由 fingerprint.Build25 内部保证,这里不用再覆盖。
 //
-// 失败 fallback 格式(对齐 sdk.deob.pretty.js:329 + buildGenerateFailMessage:364-366):
+// 完全对齐 bundle 里的 u():
 //
-//	"gAAAAAB" + ErrorPrefix + base64(JSON.stringify("e" or error)) + "~S"
+//	gAAAAAB + solve(seed, difficulty)
+//	for r := 0; r < 5e5; r++ {
+//	    config[3] = r
+//	    config[9] = Math.round(performance.now() - t0)
+//	    if fnv1a(seed + btoa(config))[0:len(difficulty)] <= difficulty → config + "~S"
+//	}
 //
-// 500k 次未命中时 err=nil → 用 DefaultErrorPayload ("ImUi" = base64('"e"'))。
+// 失败 fallback: "gAAAAAB" + ErrorPrefix + base64(JSON.stringify("e"|error)) + "~S"。
 func (c *Config) SolveProofOfWork(seed, difficulty string) string {
 	if seed == "" || difficulty == "" {
 		return PrefixProof + Suffix
@@ -277,11 +293,15 @@ func (c *Config) SolveProofOfWork(seed, difficulty string) string {
 
 	for i := 0; i < maxIter; i++ {
 		nonce := i
-		elapsed := time.Since(startTime).Milliseconds()
+		// Math.round(performance.now() - t0)
+		ms := float64(time.Since(startTime).Nanoseconds()) / 1e6
+		if ms < 0 {
+			ms = 0
+		}
+		elapsed := float64(int64(ms + 0.5))
 		config := c.buildConfig(rng, &nonce, &elapsed)
 		encoded := EncodeConfig(config)
-		hashInput := seed + encoded
-		hashResult := FNV1aHash(hashInput)
+		hashResult := FNV1aHash(seed + encoded)
 		if hashResult[:diffLen] <= difficulty {
 			return PrefixProof + encoded + Suffix
 		}

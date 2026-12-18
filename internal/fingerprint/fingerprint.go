@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aurora/internal/browserfp"
 )
 
@@ -29,46 +31,59 @@ type Options struct {
 	RandomDocKey        string
 	RandomWindowKey     string
 	JSHeapSizeLimit     int64
-	Rand                *rand.Rand
+	// PerfNowMs 直接指定 performance.now() (毫秒);>0 时优先于 PageOpenedSeconds。
+	PerfNowMs float64
+	// DeviceID 写入 [14];为空时每次生成新的 UUID (对齐 SDK 的 a.a())。
+	DeviceID string
+	// ScriptURL 写入 [5];为空时从 browserfp.ScriptURLs 随机挑。
+	ScriptURL string
+	// NilScriptURL 为 true 时 [5] 输出 null (浏览器 document.scripts 为空)。
+	NilScriptURL bool
+	// NavigatorProbe 写入 [10];为空时从 browserfp.NavigatorProbes 随机挑。
+	NavigatorProbe string
+	// SearchKeys 是 location.search 的 key 列表 ([15])。
+	SearchKeys []string
+	Rand       *rand.Rand
 }
 
 // DefaultOptions 返回测试用默认配置。
 func DefaultOptions() Options {
 	return Options{
 		UserAgent:           browserfp.UserAgents[0],
-		Languages:           []string{"en-US", "en"},
+		Languages:           []string{"zh-CN", "en-US", "zh", "en"},
 		Platform:            "Win32",
 		ScreenWidth:         1920,
 		ScreenHeight:        1080,
-		HardwareConcurrency: 8,
-		Timezone:            "America/Los_Angeles",
+		HardwareConcurrency: 12,
+		Timezone:            "Asia/Shanghai",
 		PageOpenedSeconds:   10,
-		JSHeapSizeLimit:     4294967296,
+		JSHeapSizeLimit:     4395630592,
 	}
 }
 
 // Build25 生成 25 元素 fingerprint 数组(顺序/类型严格按浏览器真实)。
-// 对齐 2026-06-24 chatgpt.com 浏览器 sentinel/chat-requirements/prepare 抓包:
 //
-//	[0]  screen.w + screen.h                 number
-//	[1]  Date.toString()                     string (带时区名)
-//	[2]  jsHeapSizeLimit                     number
-//	[3]  nonce (caller 覆盖)
-//	[4]  navigator.userAgent                 string
-//	[5]  script URL (hPt 随机选)             string
-//	[6]  buildID (data-build 属性)           string
-//	[7]  navigator.language                  string
-//	[8]  navigator.languages (逗号分隔)       string
-//	[9]  Math.random() / elapsedMs (caller 覆盖)
-//	[10] navigator probe (hPt 随机选)        string
-//	[11] document key (hPt 随机选)           string
-//	[12] window key (hPt 随机选)             string
-//	[13] performance.now()                   number
-//	[14] device_id (caller 覆盖)             string
-//	[15] location.search joined              string
-//	[16] hardwareConcurrency                 number
-//	[17] performance.timeOrigin              number
-//	[18-24] "X in window" 检查               number (7 个, 默认 0)
+// 逐项对齐 2026-12-18 chatgpt.com HAR 中 sentinel SDK 的 c():
+//
+//	[0]  screen.width + screen.height            number
+//	[1]  String(new Date)                        string (带本地化时区名)
+//	[2]  performance.memory.jsHeapSizeLimit      number|null
+//	[3]  Math.random() (caller 覆盖)             number
+//	[4]  navigator.userAgent                     string
+//	[5]  p(document.scripts[].src)               string|null
+//	[6]  data-build / c/<hash>/_ 构建号           string
+//	[7]  navigator.language                      string
+//	[8]  navigator.languages.join(",")           string
+//	[9]  Math.random() (caller 覆盖)             number
+//	[10] `${key}\u2212${String(navigator[key])}`  string
+//	[11] p(Object.keys(document))                string
+//	[12] p(Object.keys(window))                  string
+//	[13] performance.now()                       number
+//	[14] 设备 id (caller 覆盖 / 每次新 UUID)      string
+//	[15] location.search keys joined             string
+//	[16] navigator.hardwareConcurrency           number
+//	[17] performance.timeOrigin                  number
+//	[18-24] "X in window" 检查                    number (7 个, 默认 0)
 func Build25(opts Options) []any {
 	r := opts.Rand
 	if r == nil {
@@ -88,11 +103,6 @@ func Build25(opts Options) []any {
 	}
 	primaryLang := langs[0]
 
-	platform := opts.Platform
-	if platform == "" {
-		platform = profile.Platform
-	}
-
 	w, h := opts.ScreenWidth, opts.ScreenHeight
 	if w == 0 {
 		w = profile.ScreenWidth
@@ -100,7 +110,6 @@ func Build25(opts Options) []any {
 	if h == 0 {
 		h = profile.ScreenHeight
 	}
-
 	screenSum := w + h
 
 	timezone := opts.Timezone
@@ -122,59 +131,94 @@ func Build25(opts Options) []any {
 		jsHeap = profile.JSHeapSizeLimit
 	}
 
-	r4 := r.Float64()
 	buildID := opts.BuildID
+	if buildID == "" {
+		buildID = browserfp.DefaultBuildID
+	}
 	langsStr := strings.Join(langs, ",")
-	navigatorProbe := browserfp.NavigatorProbes[r.Intn(len(browserfp.NavigatorProbes))]
 
+	// [5] `p(Array.from(document.scripts).map(e=>e?.src).filter(Boolean))`
+	// 浏览器脚本列表为空时该位置是 null。
+	var scriptURL any
+	switch {
+	case opts.ScriptURL != "":
+		scriptURL = opts.ScriptURL
+	case opts.NilScriptURL:
+		scriptURL = nil
+	default:
+		scriptURL = browserfp.ScriptURLs[r.Intn(len(browserfp.ScriptURLs))]
+	}
+
+	// [10] `${key}\u2212${String(navigator[key])}`
+	navigatorProbe := opts.NavigatorProbe
+	if navigatorProbe == "" {
+		navigatorProbe = browserfp.NavigatorProbes[r.Intn(len(browserfp.NavigatorProbes))]
+	}
+
+	// [11] p(Object.keys(document))
 	docKey := opts.RandomDocKey
 	if docKey == "" {
 		docKey = browserfp.DocumentKeys[r.Intn(len(browserfp.DocumentKeys))]
 	}
 
+	// [12] p(Object.keys(window))
 	winKey := opts.RandomWindowKey
 	if winKey == "" {
 		winKey = browserfp.WindowKeys[r.Intn(len(browserfp.WindowKeys))]
 	}
 
-	perfNow := opts.PageOpenedSeconds * 1000
-	if perfNow < 0 {
-		perfNow = 0
+	// [13] performance.now()
+	perfNow := opts.PerfNowMs
+	if perfNow <= 0 {
+		if opts.PageOpenedSeconds > 0 {
+			perfNow = opts.PageOpenedSeconds * 1000
+		} else {
+			perfNow = 60_000 + r.Float64()*540_000
+		}
 	}
 
-	deviceID := ""
-	searchJoined := ""
+	// [14] 设备 id:SDK 每次调用重新生成一个 UUID。
+	deviceID := opts.DeviceID
+	if deviceID == "" {
+		deviceID = uuid.NewString()
+	}
 
 	hwConc := opts.HardwareConcurrency
 	if hwConc == 0 {
 		hwConc = profile.HardwareConcurrency
 	}
 
+	// [17] performance.timeOrigin
 	timeOrigin := float64(time.Now().UnixMilli()) - perfNow
-	// [5] script URL: hPt 随机选一个 (对齐新版 SDK 行为)
-	scriptURL := browserfp.ScriptURLs[r.Intn(len(browserfp.ScriptURLs))]
-	// [18-24] window 属性探测 (对齐新版 SDK: ai, createPRNG, cache, data, solana, dump, InstallTrigger)
+
+	// [15] [...new URLSearchParams(location.search).keys()].join(",")
+	searchJoined := ""
+	if len(opts.SearchKeys) > 0 {
+		searchJoined = strings.Join(opts.SearchKeys, ",")
+	}
+
+	// [18-24] "X in window" 检查 (ai/createPRNG/cache/data/solana/dump/InstallTrigger)
 	windowProbes := [7]int{0, 0, 0, 0, 0, 0, 0}
 
 	config := []any{
-		screenSum,       // [0]
-		dateStr,         // [1]
-		jsHeap,          // [2]
-		0,               // [3] nonce (caller 覆盖)
-		ua,              // [4]
-		scriptURL,       // [5] hPt 随机选 script URL
-		buildID,         // [6]
-		primaryLang,     // [7]
-		langsStr,        // [8]
-		r4,              // [9] (caller 覆盖)
-		navigatorProbe,  // [10] hPt 随机选 navigator 属性
-		docKey,          // [11] hPt 随机选 document key
-		winKey,          // [12] hPt 随机选 window key
-		perfNow,         // [13]
-		deviceID,        // [14] (caller 覆盖)
-		searchJoined,    // [15]
-		hwConc,          // [16]
-		timeOrigin,      // [17]
+		screenSum,       // [0]  screen.width + screen.height
+		dateStr,         // [1]  Date.toString()
+		jsHeap,          // [2]  performance.memory.jsHeapSizeLimit
+		0,               // [3]  Math.random() (caller 覆盖)
+		ua,              // [4]  navigator.userAgent
+		scriptURL,       // [5]  p(document.scripts[].src)
+		buildID,         // [6]  data-build / script src 里的 c/<hash>/_
+		primaryLang,     // [7]  navigator.language
+		langsStr,        // [8]  navigator.languages.join(",")
+		r.Float64(),     // [9]  Math.random() (caller 覆盖)
+		navigatorProbe,  // [10] navigator 原型探测
+		docKey,          // [11] p(Object.keys(document))
+		winKey,          // [12] p(Object.keys(window))
+		perfNow,         // [13] performance.now()
+		deviceID,        // [14] 设备 id (caller 覆盖)
+		searchJoined,    // [15] location.search keys
+		hwConc,          // [16] navigator.hardwareConcurrency
+		timeOrigin,      // [17] performance.timeOrigin
 		windowProbes[0], // [18] ai in window
 		windowProbes[1], // [19] createPRNG in window
 		windowProbes[2], // [20] cache in window
@@ -183,7 +227,6 @@ func Build25(opts Options) []any {
 		windowProbes[5], // [23] dump in window
 		windowProbes[6], // [24] InstallTrigger in window
 	}
-	_ = platform
 	return config
 }
 
@@ -199,13 +242,50 @@ func jsDateToString(t time.Time) string {
 	}
 	hours := offset / 3600
 	minutes := (offset % 3600) / 60
-	gmt := fmt.Sprintf("GMT%s%02d%02d", sign, hours, minutes)
-	tzShort := shortName(t)
-	tzFull := fullTzName(tzShort)
-	if tzFull == "" {
-		tzFull = tzShort
+	return fmt.Sprintf("%s GMT%s%02d%02d (%s)", head, sign, hours, minutes, jsTimeZoneDisplayName(t))
+}
+
+// jsZoneDisplayNames IANA 时区 → 浏览器本地化时区名 (标准时, 夏令时)。
+// 抓包样本: Asia/Shanghai → "中国标准时间"。
+var jsZoneDisplayNames = map[string][2]string{
+	"Asia/Shanghai":       {"中国标准时间", "中国标准时间"},
+	"Asia/Chongqing":      {"中国标准时间", "中国标准时间"},
+	"Asia/Harbin":         {"中国标准时间", "中国标准时间"},
+	"Asia/Hong_Kong":      {"香港标准时间", "香港标准时间"},
+	"Asia/Macau":          {"澳门标准时间", "澳门标准时间"},
+	"Asia/Taipei":         {"台北标准时间", "台北标准时间"},
+	"Asia/Tokyo":          {"日本标准时间", "日本标准时间"},
+	"Asia/Seoul":          {"대한민국 표준시", "대한민국 표준시"},
+	"Asia/Singapore":      {"新加坡标准时间", "新加坡标准时间"},
+	"Asia/Bangkok":        {"中南半岛标准时间", "中南半岛标准时间"},
+	"Asia/Kolkata":        {"印度标准时间", "印度标准时间"},
+	"Europe/London":       {"Greenwich Mean Time", "British Summer Time"},
+	"Europe/Berlin":       {"Mitteleuropäische Normalzeit", "Mitteleuropäische Sommerzeit"},
+	"Europe/Paris":        {"heure normale d'Europe centrale", "heure d'été d'Europe centrale"},
+	"Europe/Moscow":       {"Москва, стандартное время", "Москва, летнее время"},
+	"America/Los_Angeles": {"Pacific Standard Time", "Pacific Daylight Time"},
+	"America/Denver":      {"Mountain Standard Time", "Mountain Daylight Time"},
+	"America/Chicago":     {"Central Standard Time", "Central Daylight Time"},
+	"America/New_York":    {"Eastern Standard Time", "Eastern Daylight Time"},
+	"America/Sao_Paulo":   {"Horário Padrão de Brasília", "Horário de Verão de Brasília"},
+	"Australia/Sydney":    {"Australian Eastern Standard Time", "Australian Eastern Daylight Time"},
+	"UTC":                 {"Coordinated Universal Time", "Coordinated Universal Time"},
+	"Etc/UTC":             {"Coordinated Universal Time", "Coordinated Universal Time"},
+}
+
+// jsTimeZoneDisplayName 复刻浏览器 Date.toString() 括号里的时区名。
+func jsTimeZoneDisplayName(t time.Time) string {
+	zone := t.Location().String()
+	if pair, ok := jsZoneDisplayNames[zone]; ok {
+		if t.IsDST() {
+			return pair[1]
+		}
+		return pair[0]
 	}
-	return head + " " + gmt + " (" + tzFull + ")"
+	if full := fullTzName(shortName(t)); full != "" {
+		return full
+	}
+	return shortName(t)
 }
 
 func shortName(t time.Time) string {

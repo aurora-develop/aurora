@@ -31,6 +31,7 @@ var (
 	// 不落盘:二进制发布到不同机器时指纹天然不同。
 	oaiDeviceID        = uuid.NewString()
 	oaiSessionID       = uuid.NewString()
+	oaiBrowserInstance = uuid.NewString() // browser_context.instance_id (sessionStorage)
 	oaiStartTime       = time.Now()
 	timeLayout         = "Mon Jan 2 2006 15:04:05"
 	BasicCookies       []*http.Cookie

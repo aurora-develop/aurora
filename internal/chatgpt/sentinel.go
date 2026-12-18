@@ -110,43 +110,31 @@ type sentinelExtraSignals struct {
 	ChatRequirementsTokenPresent string `json:"chat_requirements_token_present"`
 }
 
-// GetInitConfig 生成 25 元素的初始化配置数组（用于 sentinel/fingerprint）。
+// GetInitConfig 生成 25 元素的初始化配置数组（sentinel requirements token 的明文形态）。
+//
+// 直接走 internal/fingerprint.Build25,并按 SDK 的 d() 覆盖:
+// [3]=1、[9]=performance.now()-t0、[14]=设备 id。
 func GetInitConfig() []interface{} {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	script := cachedScripts[rng.Intn(len(cachedScripts))]
-	nowMs := float64(time.Now().UnixMilli())
-	perfNow := float64(int64(rng.Float64()*49000)+1000) + rng.Float64()
-	timeOrigin := nowMs - perfNow
-	loc := time.FixedZone("Pacific Standard Time", -8*60*60)
-	parseTime := time.Now().In(loc).Format("Mon Jan 02 2006 15:04:05") + " GMT-0800 (Pacific Standard Time)"
-
-	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
-	reactSuffix := make([]byte, 11)
-	for i := range reactSuffix {
-		reactSuffix[i] = letters[rng.Intn(len(letters))]
-	}
-
-	return []interface{}{
-		cachedHardware,     // [0]  screen.width + screen.height
-		parseTime,          // [1]  Date.toString()
-		int64(4294967296),  // [2]  jsHeapSizeLimit
-		rng.Float64(),      // [3]  Math.random()
-		defaultUserAgent(), // [4]  navigator.userAgent
-		script,             // [5]  currentScript.src
-		nil,                // [6]  documentElement[data-build]
-		"en-US",            // [7]  navigator.language
-		"en-US,en",         // [8]  navigator.languages.join(",")
-		rng.Float64(),      // [9]  Math.random()
-		"vibrate−function vibrate() { [native code] }", // [10] navigator 原型方法
-		"_reactListening" + string(reactSuffix),        // [11] document 随机 key
-		"requestIdleCallback",                          // [12] window 随机 key
-		perfNow,                                        // [13] performance.now()
-		oaiDeviceID,                                    // [14] device_id
-		"",                                             // [15] location.search
-		16,                                             // [16] hardwareConcurrency (对齐 prooftoken.NewConfig)
-		timeOrigin,                                     // [17] performance.timeOrigin
-		0, 0, 0, 0, 0, 0, 0,                            // [18-24] "X in window" 检查
-	}
+	fp := browserfp.Get()
+	t0 := time.Now()
+	config := fingerprint.Build25(fingerprint.Options{
+		UserAgent:           defaultUserAgent(),
+		Languages:           strings.Split(browserfp.LanguageJoin(fp.Language), ","),
+		Platform:            fp.Platform,
+		ScreenWidth:         fp.ScreenWidth,
+		ScreenHeight:        fp.ScreenHeight,
+		HardwareConcurrency: fp.HardwareConcurrency,
+		JSHeapSizeLimit:     fp.JSHeapSizeLimit,
+		BuildID:             fp.BuildID,
+		Timezone:            fp.Timezone,
+		DeviceID:            oaiDeviceID,
+		Rand:                rng,
+	})
+	config[3] = 1
+	config[9] = float64(float32(float64(time.Since(t0).Nanoseconds()) / 1e6))
+	config[14] = oaiDeviceID
+	return config
 }
 
 // CalcProofToken 计算 proof-of-work token。
@@ -431,20 +419,23 @@ func POSTSentinelFinalize(client httpclient.AuroraHttpClient, account *accounts.
 }
 
 // POSTSentinelFinalizeWithState 发送 /sentinel/chat-requirements/finalize（带 state）。
+//
+// 抓包请求体只有 {"prepare_token":"..."};proof / turnstile 在 prepare 阶段
+// 已算好,通过请求头 (OpenAI-Sentinel-Proof-Token / -Turnstile-Token) 复用。
 func POSTSentinelFinalizeWithState(client httpclient.AuroraHttpClient, account *accounts.Account, prepareToken, proofToken, turnstileToken string, state *ChatClientState) (*sentinelFinalizeResponse, int, error) {
 	apiUrl, targetPath := sentinelURL(account, "/sentinel/chat-requirements/finalize")
 	payload := map[string]string{"prepare_token": prepareToken}
-	if proofToken != "" {
-		payload["proofofwork"] = proofToken
-	}
-	if turnstileToken != "" {
-		payload["turnstile"] = turnstileToken
-	}
 	bodyJSON, err := json.Marshal(payload)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
 	header := sentinelHeaderWithState(account, targetPath, state)
+	if proofToken != "" {
+		header.Set("Openai-Sentinel-Proof-Token", proofToken)
+	}
+	if turnstileToken != "" {
+		header.Set("Openai-Sentinel-Turnstile-Token", turnstileToken)
+	}
 	response, err := client.Request(http.MethodPost, apiUrl, header, nil, bytes.NewReader(bodyJSON))
 	if err != nil {
 		return nil, http.StatusInternalServerError, err

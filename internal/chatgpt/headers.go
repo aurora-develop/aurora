@@ -8,6 +8,7 @@ import (
 	"aurora/httpclient"
 	"aurora/internal/accounts"
 	"aurora/internal/headerbuilder"
+	"aurora/internal/telemetry"
 )
 
 // conversationURL 根据账号类型返回后端 API URL 和 target path。
@@ -67,16 +68,19 @@ func conversationHeadersWithState(account *accounts.Account, chatToken *TurnStil
 		WithContentType("application/json").
 		WithTargetPath(targetPath).
 		WithTurnTraceID(turnTraceID).
+		WithClientSession(telemetry.Default().HeaderValue()).
+		WithComposerRateLimit().
 		WithConduitToken(conduitToken).
 		WithConversationHeaders(targetPath).
 		WithAuth(account).
 		WithCookies(account).
 		WithTeamAccount(account)
 
+	// 抓包里 /f/conversation 只带 prepare-token / proof-token / turnstile-token,
+	// finalize 返回的 chat-requirements token 由 sentinel/ping 使用。
 	if chatToken != nil {
 		soToken := chatToken.ensureSOToken(deviceID)
 		b.WithSentinelTokens(headerbuilder.SentinelTokens{
-			TurnStileToken:               chatToken.TurnStileToken,
 			ChatRequirementsPrepareToken: chatToken.ChatRequirementsPrepareToken,
 			ProofOfWorkToken:             chatToken.ProofOfWorkToken,
 			TurnstileToken:               chatToken.TurnstileToken,
@@ -125,6 +129,7 @@ func sentinelHeaderWithState(account *accounts.Account, targetPath string, state
 		WithUserAgent(ua).
 		WithContentType("application/json").
 		WithTargetPath(targetPath).
+		WithClientSession(telemetry.Default().HeaderValue()).
 		WithAuth(account).
 		WithTeamAccount(account)
 	return b.Build()

@@ -21,8 +21,8 @@ func TestGenerateProducesCoherentProfile(t *testing.T) {
 		if profile.BuildID != DefaultBuildID {
 			t.Fatalf("BuildID = %q, want %q", profile.BuildID, DefaultBuildID)
 		}
-		if profile.UserAgent == "" || !strings.Contains(profile.UserAgent, "Chrome/150.") {
-			t.Fatalf("UserAgent = %q, want Chrome 150", profile.UserAgent)
+		if profile.UserAgent == "" || !strings.Contains(profile.UserAgent, "Chrome/158.") {
+			t.Fatalf("UserAgent = %q, want Chrome 158", profile.UserAgent)
 		}
 		if !userAgentMatchesPlatform(profile.UserAgent, profile.Platform) {
 			t.Fatalf("UserAgent %q does not match platform %q", profile.UserAgent, profile.Platform)

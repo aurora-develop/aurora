@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-const FixedUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+// FixedUserAgent 对齐 2026-12-18 chatgpt.com (Codex WebView) 抓包:
+// Chrome/158.0.0.0 / Windows NT 10.0,核心版本与 sec-ch-ua 的 v="158" 一致。
+const FixedUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
 // userAgentSpec 描述一个主流桌面浏览器的 User-Agent 模板
 // 模板中可使用 %d 作为版本占位符
@@ -23,8 +25,8 @@ type userAgentSpec struct {
 var userAgentSpecs = []userAgentSpec{
 	{
 		Template:   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%d.0.0.0 Safari/537.36",
-		MinVersion: 150,
-		MaxVersion: 150,
+		MinVersion: 158,
+		MaxVersion: 158,
 		Family:     "Chrome-Win",
 	},
 }

@@ -42,15 +42,17 @@ func LanguageSlices() [][]string {
 
 // ─── 通用数据池 ──────────────────────────────────────────────────────────
 
-// UserAgents 与 Chrome 150 TLS profile 对齐的桌面 UA 池。
+// UserAgents 与 Chrome 158 TLS profile 对齐的桌面 UA 池。
+// 来源: 2026-12-18 chatgpt.com HAR (Codex WebView),UA 与 sec-ch-ua v="158" 同步。
 var UserAgents = []string{
-	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
 }
 
 // Languages 浏览器 navigator.languages 组合。
+// zh-CN 条目对齐抓包: navigator.language=zh-CN, navigator.languages="zh-CN,en-US,zh,en"。
 var Languages = []Language{
+	{"zh-CN", "zh-CN,en-US,zh,en"},
 	{"en-US", "en-US,en"},
-	{"zh-CN", "zh-CN,zh"},
 	{"en-GB", "en-GB,en"},
 	{"ja", "ja,en"},
 	{"de", "de,en"},
@@ -59,61 +61,97 @@ var Languages = []Language{
 	{"ko", "ko,en"},
 }
 
-// Platforms 当前启用的 Chrome 150 平台。
+// Platforms 当前启用的 Chrome 158 平台。
 var Platforms = []string{"Win32"}
 
-// DocumentKeys document 上 own-enumerable 属性名池。
+// DocumentKeys document 上 own-enumerable 属性名池 (Object.keys(document))。
+// 抓包实测值只有 React 注入的两个 key,这里保留实测样本 + 同类变体。
 var DocumentKeys = []string{
-	"_reactListening8in7sfyhjvp", "_reactListeningo743lnnpvdg",
-	"_reactContainer$5pyziap1brc", "__reactContainer$b63yiita51i",
-	"location", "cookie", "referrer", "currentScript", "body", "head", "documentElement",
+	"_reactListeningb9wwgegwca",
+	"_reactListening8in7sfyhjvp",
+	"_reactListeningo743lnnpvdg",
+	"__reactContainer$5vjxjncu11",
+	"__reactContainer$5pyziap1brc",
 }
 
-// WindowKeys window 全局属性名池。
+// WindowKeys window 全局 own-enumerable 属性名池 (Object.keys(window))。
+// 实测样本: onseeking / location / onended / prompt / onpointermove。
 var WindowKeys = []string{
-	"onchange", "onclick", "onload", "onerror", "onresize",
-	"onmouseover", "onmouseout", "onfocus", "onblur", "onscroll",
-	"onkeydown", "onkeyup", "onkeypress",
-	"requestIdleCallback", "requestAnimationFrame", "setTimeout",
-	"fetch", "console", "Promise", "Map", "Set", "WeakMap", "WeakSet",
-	"crypto", "performance", "navigator", "document", "location", "history",
-	"localStorage", "sessionStorage", "indexedDB",
-	"Image", "XMLHttpRequest", "FormData", "Headers", "Request", "Response",
-	"alert", "confirm", "prompt", "close", "focus", "blur",
-	"addEventListener", "removeEventListener", "dispatchEvent",
-	"scrollTo", "scrollBy", "scroll", "matchMedia", "getComputedStyle",
-	"getSelection", "find", "stop", "open", "print", "captureEvents",
-	"releaseEvents", "queueMicrotask", "reportError", "structuredClone",
-	"isSecureContext", "crossOriginIsolated", "originAgentCluster",
-	"speechSynthesis", "MediaSource", "Blob", "File", "FileReader",
-	"Atomics", "SharedArrayBuffer", "WebAssembly", "BigInt", "Symbol", "Proxy",
+	"onseeking", "location", "onended", "prompt", "onpointermove",
+	"onfocus", "onblur", "onchange", "onclick", "onload", "onerror", "onresize",
+	"onmouseover", "onmouseout", "onscroll", "onkeydown", "onkeyup", "onkeypress",
+	"onpointerdown", "onpointerup", "onpointerover", "onpointerout", "onpointerenter",
+	"onpointerleave", "onmousedown", "onmouseup", "onmousemove", "onwheel",
+	"onpause", "onplay", "onplaying", "onwaiting", "ontimeupdate", "onvolumechange",
+	"oncontextmenu", "ondrag", "ondragend", "ondragenter", "ondragleave",
+	"ondragover", "ondragstart", "ondrop", "onsubmit", "onreset", "onselect",
+	"onanimationend", "onanimationiteration", "onanimationstart",
+	"ontransitionrun", "ontransitionstart", "ontransitionend", "ontransitioncancel",
 }
 
-// NavigatorProbes "X in navigator" 探测格式。
+// NavigatorProbes navigator 原型 own-key 探测,格式与 SDK 完全一致:
+//
+//	`${key}\u2212${String(navigator[key])}`
+//
+// 注意分隔符是 U+2212 (MINUS SIGN),不是 ASCII '-'。
 var NavigatorProbes = []string{
-	"windowControlsOverlay−[object WindowControlsOverlay]",
-	"geolocation−[object Geolocation]",
-	"clipboard−[object Clipboard]",
-	"mediaDevices−[object MediaDevices]",
-	"permissions−[object Permissions]",
-	"bluetooth−[object Bluetooth]",
-	"usb−[object USB]",
-	"serial−[object Serial]",
-	"hid−[object HID]",
-	"presentation−[object Presentation]",
-	"credentials−[object CredentialsContainer]",
+	"devicePosture\u2212[object DevicePosture]",
+	"productSub\u221220030107",
+	"permissions\u2212[object Permissions]",
+	"requestMediaKeySystemAccess\u2212function requestMediaKeySystemAccess() { [native code] }",
+	"vibrate\u2212function vibrate() { [native code] }",
+	"geolocation\u2212[object Geolocation]",
+	"clipboard\u2212[object Clipboard]",
+	"mediaDevices\u2212[object MediaDevices]",
+	"windowControlsOverlay\u2212[object WindowControlsOverlay]",
+	"credentials\u2212[object CredentialsContainer]",
+	"bluetooth\u2212[object Bluetooth]",
+	"usb\u2212[object USB]",
+	"serial\u2212[object Serial]",
+	"hid\u2212[object HID]",
+	"presentation\u2212[object Presentation]",
+	"storage\u2212[object StorageManager]",
+	"serviceWorker\u2212[object ServiceWorkerContainer]",
+	"mediaCapabilities\u2212[object MediaCapabilities]",
+	"mediaSession\u2212[object MediaSession]",
+	"keyboard\u2212[object Keyboard]",
+	"locks\u2212[object LockManager]",
+	"gpu\u2212[object GPU]",
+	"userActivation\u2212[object UserActivation]",
+	"scheduling\u2212[object Scheduling]",
+	"vendorSub\u2212", "product\u2212Gecko", "vendor\u2212Google Inc.",
+	"appCodeName\u2212Mozilla", "appName\u2212Netscape", "platform\u2212Win32",
+	"webdriver\u2212false", "cookieEnabled\u2212true", "onLine\u2212true",
+	"doNotTrack\u2212null", "pdfViewerEnabled\u2212true", "maxTouchPoints\u22120",
 }
 
-// ScriptURLs sentinel SDK 脚本 URL 池。
-// 浏览器中 hPt(Array.from(document.scripts).map(e=>e?.src).filter(e=>e))
-// 会随机选一个 script URL。
+// ScriptURLs document.scripts 里的真实 script src 池,
+// SDK 会从中随机挑一个写进 fingerprint[5]。
 var ScriptURLs = []string{
-	"https://chatgpt.com/backend-api/sentinel/sdk.js",
-	"https://chatgpt.com/sentinel/20260423af3c/sdk.js",
+	"https://chatgpt.com/cdn-cgi/challenge-platform/scripts/jsd/api.js?onload=jsdOnload",
+	"https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/344106.3b9724f7df.js",
+	"https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/602065.113fd0727a.js",
+	"https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/405789.12b9fdf2c6.js",
+	"https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/412512.2f14ea6c4b.js",
 }
 
-// DefaultBuildID 当前 chatgpt.com 的 data-build 属性。
-const DefaultBuildID = "prod-46437587156517d920436051cb9ab60a95f0503a"
+// DefaultBuildID 是 document.documentElement[data-build] / script src 中
+// `c/<hash>/_` 提取的构建号 (40 位 hex)。2026-12-18 抓包值。
+const DefaultBuildID = "8867e76bce9f7edcfe86ee9183f5fa1a87a64b8c"
+
+// AppVersion 前端 package 版本号 (遥测 version / user_agent_app_version)。
+const AppVersion = "26.1217.91730"
+
+// WebDeployment / DeploymentTrack / WebFrontend 是遥测上下文字段。
+const (
+	WebDeployment   = "codex-web"
+	DeploymentTrack = "stable"
+	WebFrontend     = "codex_webview"
+	ServiceName     = "chatgpt-web-merge"
+	EnvName         = "prod"
+	// ClientSessionIDKey 是前端 telemetry 会话 id 的 localStorage key 语义占位。
+	ClientSessionIDKey = "client_session_id"
+)
 
 // VendorForPlatform 返回 Chrome 的 navigator.vendor 值。
 func VendorForPlatform(string) string {
@@ -164,10 +202,10 @@ type deviceProfile struct {
 
 var deviceProfiles = []deviceProfile{
 	{
-		userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+		userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
 		platform:  "Win32",
-		language:  Language{"en-US", "en-US,en"},
-		timezone:  "America/Los_Angeles",
+		language:  Language{"zh-CN", "zh-CN,en-US,zh,en"},
+		timezone:  "Asia/Shanghai",
 		screens: []screenProfile{
 			{1920, 1080, 40, 1.0},
 			{1920, 1080, 40, 1.25},
@@ -175,9 +213,10 @@ var deviceProfiles = []deviceProfile{
 			{1536, 864, 40, 1.25},
 			{1366, 768, 40, 1.0},
 		},
-		hardwareConcurrency: []int{4, 8, 12, 16},
-		deviceMemory:        []int{4, 8},
-		jsHeapSizeLimit:     []int64{2_147_483_648, 4_294_967_296},
+		// 抓包实测: navigator.hardwareConcurrency=12, jsHeapSizeLimit=4395630592
+		hardwareConcurrency: []int{12, 8, 16, 24},
+		deviceMemory:        []int{8, 4},
+		jsHeapSizeLimit:     []int64{4_395_630_592, 4_294_967_296, 2_147_483_648},
 	},
 }
 
