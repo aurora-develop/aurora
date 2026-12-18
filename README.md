@@ -67,6 +67,29 @@ cd aurora
 docker-compose up -d
 ```
 
+### 自建镜像（构建加速）
+
+Dockerfile 已按 BuildKit 优化：编译阶段跑在 `$BUILDPLATFORM` 上交叉编译，`go mod download` 与 `go build` 都挂了持久化 cache mount，`go.mod/go.sum` 不变时不会重复下载依赖，多架构构建也不会走 QEMU。
+
+```bash
+# 单架构（最快）
+DOCKER_BUILDKIT=1 docker build -t aurora:local .
+
+# 多架构 + 本地缓存目录（第二次构建基本只重编改动的包）
+docker buildx create --use --name aurora-builder 2>/dev/null || docker buildx use aurora-builder
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  --cache-from type=local,src=.buildx-cache \
+  --cache-to   type=local,dest=.buildx-cache,mode=max \
+  -t aurora:local --load .
+
+# CI 里想跨机器复用缓存就把 local 换成 registry：
+#   --cache-from type=registry,ref=ghcr.io/aurora-develop/aurora:buildcache
+#   --cache-to   type=registry,ref=ghcr.io/aurora-develop/aurora:buildcache,mode=max
+```
+
+> `.buildx-cache/` 已加入 `.gitignore`；`**/testdata`、`*.b64`、`docs/` 已从构建上下文剔除，改文档不会废掉编译层缓存。
+
 ## 配置
 
 默认情况无需额外配置。可以通过 `.env`、系统环境变量或同名部署平台环境变量配置：

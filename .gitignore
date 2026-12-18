@@ -32,3 +32,4 @@ docs/
 _third_party/
 *.tar.gz
 *.exe~
+.buildx-cache/

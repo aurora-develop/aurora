@@ -3,8 +3,11 @@
 .idea
 .vscode
 .github
+.gitattributes
+.gitignore
 
 _scratch
+docs
 *.har
 *.exe
 *.exe~
@@ -17,9 +20,20 @@ _scratch
 *.seed
 *.pid.lock
 
+# 测试夹具与本地生成的产物,编译不需要
+**/testdata
+*.b64
+*.tar.gz
+_third_party
+.gocache
+.atomcode
+.workbuddy
+.superpowers
+
 bin/
 dist/
 target/
+logs/
 
 # 保留 README 供 Docker 镜像元数据使用
 *.md
@@ -31,3 +45,6 @@ target/
 .env
 .env.*
 secrets.yaml
+docker-compose.yml
+Dockerfile
+.dockerignore
