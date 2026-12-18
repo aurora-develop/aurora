@@ -30,4 +30,5 @@ docs/
 .superpowers/
 *.html
 _third_party/
-
+*.tar.gz
+*.exe~
