@@ -1,0 +1,12 @@
+{
+  "output": "",
+  "text": "hello",
+  "conversation_id": "conv-1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "event": "artifact",
+      "kind": "k"
+    }
+  ]
+}

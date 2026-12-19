@@ -2,7 +2,6 @@ package handler
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -13,8 +12,10 @@ import (
 	"aurora/httpclient"
 	"aurora/httpclient/bogdanfinn"
 	"aurora/internal/accounts"
+	"aurora/internal/apierrors"
 	"aurora/internal/chatgpt"
 	"aurora/internal/config"
+	"aurora/internal/httpstream"
 	officialtypes "aurora/typings/official"
 
 	"github.com/gin-gonic/gin"
@@ -29,312 +30,182 @@ func NewImageHandler(pool *accounts.Pool, cfg *config.Config) *ImageHandler {
 	return &ImageHandler{accountPool: pool, cfg: cfg}
 }
 
-// ─── Image stream types ──────────────────────────────────────────
-
-type imageStreamChunk struct {
-	Object            string `json:"object"`
-	Index             int    `json:"index"`
-	Total             int    `json:"total"`
-	Created           int64  `json:"created"`
-	ProgressText      string `json:"progress_text,omitempty"`
-	UpstreamEventType string `json:"upstream_event_type,omitempty"`
-	Model             string `json:"model,omitempty"`
-	AccountEmail      string `json:"_account_email,omitempty"`
-	ConversationID    string `json:"_conversation_id,omitempty"`
-}
-
-type imageStreamResult struct {
-	Object  string                              `json:"object"`
-	Index   int                                 `json:"index"`
-	Total   int                                 `json:"total"`
-	Created int64                               `json:"created"`
-	Model   string                              `json:"model,omitempty"`
-	Data    []officialtypes.ImageGenerationData `json:"data"`
-}
-
-type imageStreamCompleted struct {
-	Object  string                              `json:"object"`
-	Created int64                               `json:"created"`
-	Model   string                              `json:"model,omitempty"`
-	Data    []officialtypes.ImageGenerationData `json:"data"`
-}
-
-func writeImageStreamHeader(c *gin.Context) {
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(200)
-}
-
-func writeImageStreamEvent(c *gin.Context, event string, payload interface{}) bool {
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return false
-	}
-	if event != "" {
-		if _, err := c.Writer.WriteString("event: " + event + "\n"); err != nil {
-			return false
-		}
-	}
-	if _, err := c.Writer.WriteString("data: "); err != nil {
-		return false
-	}
-	if _, err := c.Writer.Write(data); err != nil {
-		return false
-	}
-	if _, err := c.Writer.WriteString("\n\n"); err != nil {
-		return false
-	}
-	c.Writer.Flush()
-	return true
-}
-
-func writeImageStreamDone(c *gin.Context) bool {
-	if _, err := c.Writer.WriteString("data: [DONE]\n\n"); err != nil {
-		return false
-	}
-	c.Writer.Flush()
-	return true
-}
-
-// requestStreamFlag 解析 stream 参数,支持 JSON body 的 stream 字段或 ?stream=true 查询参数。
-func requestStreamFlag(c *gin.Context, jsonStream bool) bool {
-	if jsonStream {
-		return true
-	}
-	if v := strings.ToLower(strings.TrimSpace(c.Query("stream"))); v == "true" || v == "1" || v == "yes" {
-		return true
-	}
-	if v := strings.ToLower(strings.TrimSpace(c.PostForm("stream"))); v == "true" || v == "1" || v == "yes" {
-		return true
-	}
-	return false
-}
-
-// isStreamTrue 把任意形式的 stream 字段值转换为 bool。
-func isStreamTrue(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "true", "1", "yes", "on":
-		return true
-	}
-	return false
-}
-
 // ─── /v1/images/generations ──────────────────────────────────────
 
 func (h *ImageHandler) Generations(c *gin.Context) {
-	var imageRequest officialtypes.ImageGenerationRequest
-	err := c.BindJSON(&imageRequest)
-	if err != nil {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": "Request must be proper JSON",
-			"type":    "invalid_request_error",
-			"param":   nil,
-			"code":    err.Error(),
-		}})
+	var request officialtypes.ImageGenerationRequest
+	if err := c.BindJSON(&request); err != nil {
+		apierrors.InvalidRequest(c, "Request must be proper JSON", err.Error())
 		return
 	}
-	if imageRequest.Prompt == "" {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": "Missing required parameter: prompt",
-			"type":    "invalid_request_error",
-			"param":   "prompt",
-			"code":    "missing_required_parameter",
-		}})
-		return
-	}
-	if imageRequest.N <= 0 {
-		imageRequest.N = 1
-	}
-	if imageRequest.N > 10 {
-		imageRequest.N = 10
-	}
-	if imageRequest.ResponseFormat == "" {
-		imageRequest.ResponseFormat = "b64_json"
-	}
-
-	account, _, err := resolveAccount(c, h.accountPool, h.cfg, true)
-	if err != nil {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": err.Error(),
-			"type":    "authorization_error",
-			"param":   "Authorization",
-			"code":    400,
-		}})
-		return
-	}
-	if account == nil || account.Token == "" {
-		c.JSON(400, gin.H{"error": "Images API requires a logged-in ChatGPT access token."})
-		c.Abort()
-		return
-	}
-	if !account.Type.Satisfies(accounts.CapImageGenerate) {
-		c.JSON(403, gin.H{"error": "Images API requires a logged-in ChatGPT account."})
+	if request.Prompt == "" {
+		apierrors.MissingParam(c, "prompt", "missing_required_parameter")
 		return
 	}
 
-	proxyUrl := account.Proxy
-	var imgClient *bogdanfinn.TlsClient
-	if c, ok := account.Client.(*bogdanfinn.TlsClient); ok && c != nil {
-		imgClient = c
-	} else {
-		imgClient = setupClientWithProxy(proxyUrl)
-		imgClient.SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
+	account, ok := requireAccount(c, h.accountPool, h.cfg, "Images API", accounts.CapImageGenerate)
+	if !ok {
+		return
 	}
-	turnStile, status, err := chatgpt.InitSentinel(imgClient, account, proxyUrl, 0)
-	if err != nil {
-		if status == http.StatusUnauthorized {
-			h.accountPool.ReportFailure(account)
+	client := clientFor(account)
+	turnStile, ok := initSentinel(c, h.accountPool, client, account)
+	if !ok {
+		return
+	}
+
+	job := newImageJob(c, client, account, turnStile, request.Prompt, request.Model, request.ResponseFormat, request.N)
+	job.stream = httpstream.RequestStreamFlag(c, request.Stream)
+	if job.stream {
+		httpstream.WriteImageStreamHeader(c)
+	}
+	job.run(nil)
+}
+
+// ─── 图片生成任务 ─────────────────────────────────────────────────
+
+const maxImagesPerRequest = 10
+
+// imageJob 执行一次图片请求（生成 / 编辑 / 变体共用），并负责流式与非流式两种输出。
+type imageJob struct {
+	c              *gin.Context
+	client         httpclient.AuroraHttpClient
+	account        *accounts.Account
+	turnStile      *chatgpt.TurnStile
+	prompt         string
+	model          string
+	responseFormat string
+	n              int
+	stream         bool
+}
+
+func newImageJob(c *gin.Context, client httpclient.AuroraHttpClient, account *accounts.Account, turnStile *chatgpt.TurnStile, prompt, model, responseFormat string, n int) *imageJob {
+	if responseFormat == "" {
+		responseFormat = "b64_json"
+	}
+	return &imageJob{
+		c: c, client: client, account: account, turnStile: turnStile,
+		prompt: prompt, model: model, responseFormat: responseFormat,
+		n: min(max(n, 1), maxImagesPerRequest),
+	}
+}
+
+// imageFailure 描述一次失败。stream 是流式事件的附加字段，errType 用于非流式错误体。
+type imageFailure struct {
+	status  int
+	errType string
+	param   *string
+	message string
+	stream  gin.H
+}
+
+func (j *imageJob) fail(f imageFailure) {
+	if j.stream {
+		event := gin.H{"object": "image.generation.error", "message": f.message}
+		for key, value := range f.stream {
+			event[key] = value
 		}
-		c.JSON(status, gin.H{
-			"message": err.Error(),
-			"type":    "InitTurnStile_request_error",
-			"param":   err,
-			"code":    status,
-		})
+		httpstream.WriteImageStreamEvent(j.c, "image.generation.error", event)
+		httpstream.WriteImageStreamDone(j.c)
 		return
 	}
-
-	stream := requestStreamFlag(c, imageRequest.Stream)
-	if stream {
-		writeImageStreamHeader(c)
+	if f.status == 0 {
+		f.status = http.StatusInternalServerError
 	}
+	apierrors.JSONError(j.c, errorStatus(f.status), f.errType, f.message, f.param, f.errType)
+}
 
-	var data []officialtypes.ImageGenerationData
-	for i := 0; i < imageRequest.N; i++ {
-		if stream {
-			writeImageStreamEvent(c, "image.generation.chunk", imageStreamChunk{
-				Object:       "image.generation.chunk",
-				Index:        i,
-				Total:        imageRequest.N,
-				Created:      0,
-				Model:        imageRequest.Model,
-				ProgressText: fmt.Sprintf("Generating image %d/%d ...", i+1, imageRequest.N),
-			})
-		}
-		imageResults, upstreamText, err := chatgpt.GeneratePictureConversationImages(imgClient, account, turnStile, imageRequest.Prompt, imageRequest.Model, proxyUrl)
+// upload 上传源图并返回引用；失败时已写出错误。
+func (j *imageJob) upload(sources []editImageInput) ([]chatgpt.ImageEditReference, bool) {
+	references := make([]chatgpt.ImageEditReference, 0, len(sources))
+	for index, source := range sources {
+		uploaded, status, err := chatgpt.UploadFile(j.client, j.account, j.account.Proxy, source.Filename, source.ContentType, source.Data)
 		if err != nil {
-			if stream {
-				writeImageStreamEvent(c, "image.generation.error", gin.H{
-					"object":  "image.generation.error",
-					"index":   i,
-					"total":   imageRequest.N,
-					"message": err.Error(),
-				})
-				writeImageStreamDone(c)
-				return
-			}
-			c.JSON(500, gin.H{"error": gin.H{
-				"message": err.Error(),
-				"type":    "image_generation_error",
-				"param":   nil,
-				"code":    "image_generation_error",
-			}})
+			param := fmt.Sprintf("image[%d]", index)
+			j.fail(imageFailure{
+				status: status, errType: "image_upload_error", param: &param,
+				message: "upload image failed: " + err.Error(), stream: gin.H{"index": index},
+			})
+			return nil, false
+		}
+		references = append(references, chatgpt.ImageEditReference{
+			FileID:   uploaded.FileID,
+			Width:    uploaded.Width,
+			Height:   uploaded.Height,
+			Size:     int(uploaded.Bytes),
+			MimeType: uploaded.MimeType,
+			Filename: uploaded.Filename,
+		})
+	}
+	return references, true
+}
+
+// run 循环请求上游直到凑齐 n 张图片，并写出最终响应。references 为空时是纯文本生成。
+func (j *imageJob) run(references []chatgpt.ImageEditReference) {
+	var data []officialtypes.ImageGenerationData
+	for i := 0; i < j.n && len(data) < j.n; i++ {
+		position := gin.H{"index": i, "total": j.n}
+		if j.stream {
+			httpstream.WriteImageStreamChunk(j.c, i, j.n, j.model)
+		}
+		results, upstreamText, err := j.generate(references)
+		if err != nil {
+			j.fail(imageFailure{errType: "image_generation_error", message: err.Error(), stream: position})
 			return
 		}
-		for _, imageResult := range imageResults {
-			item := officialtypes.ImageGenerationData{
-				RevisedPrompt: imageRequest.Prompt,
-			}
-			if imageRequest.ResponseFormat == "b64_json" {
-				if imageResult.B64JSON != "" {
-					item.B64JSON = imageResult.B64JSON
-				} else if imageResult.URL != "" {
-					imageBytes, err := chatgpt.DownloadImageBytes(imgClient, imageResult.URL, account)
-					if err != nil {
-						if stream {
-							writeImageStreamEvent(c, "image.generation.error", gin.H{
-								"object":  "image.generation.error",
-								"index":   i,
-								"total":   imageRequest.N,
-								"message": err.Error(),
-							})
-							writeImageStreamDone(c)
-							return
-						}
-						c.JSON(500, gin.H{"error": gin.H{
-							"message": err.Error(),
-							"type":    "image_download_error",
-							"param":   nil,
-							"code":    "image_download_error",
-						}})
-						return
-					}
-					item.B64JSON = base64.StdEncoding.EncodeToString(imageBytes)
-				}
-			} else {
-				item.URL = imageResult.URL
-				if item.URL == "" && imageResult.B64JSON != "" {
-					item.B64JSON = imageResult.B64JSON
-				}
+		if len(results) == 0 && upstreamText != "" {
+			j.fail(imageFailure{errType: "image_generation_error", message: "No image result found in response: " + upstreamText, stream: position})
+			return
+		}
+		for _, result := range results[:min(len(results), j.n-len(data))] {
+			item, err := j.convert(result)
+			if err != nil {
+				j.fail(imageFailure{errType: "image_download_error", message: err.Error(), stream: position})
+				return
 			}
 			data = append(data, item)
-			if stream {
-				writeImageStreamEvent(c, "image.generation.result", imageStreamResult{
-					Object:  "image.generation.result",
-					Index:   len(data) - 1,
-					Total:   imageRequest.N,
-					Created: 0,
-					Model:   imageRequest.Model,
-					Data:    []officialtypes.ImageGenerationData{item},
-				})
-			}
-			if len(data) >= imageRequest.N {
-				break
+			if j.stream {
+				httpstream.WriteImageStreamResult(j.c, len(data)-1, j.n, j.model, []officialtypes.ImageGenerationData{item})
 			}
 		}
-		if len(imageResults) == 0 && upstreamText != "" {
-			if stream {
-				writeImageStreamEvent(c, "image.generation.error", gin.H{
-					"object":  "image.generation.error",
-					"index":   i,
-					"total":   imageRequest.N,
-					"message": "No image result found in response: " + upstreamText,
-				})
-				writeImageStreamDone(c)
-				return
-			}
-			c.JSON(500, gin.H{"error": gin.H{
-				"message": "No image result found in response: " + upstreamText,
-				"type":    "image_generation_error",
-				"param":   nil,
-				"code":    "image_generation_error",
-			}})
-			return
-		}
-		if len(data) >= imageRequest.N {
-			break
-		}
 	}
-	if len(data) == 0 {
-		if stream {
-			writeImageStreamEvent(c, "image.generation.error", gin.H{
-				"object":  "image.generation.error",
-				"message": "No image result found in response",
-			})
-			writeImageStreamDone(c)
-			return
+
+	switch {
+	case len(data) == 0:
+		j.fail(imageFailure{errType: "image_generation_error", message: "No image result found in response"})
+	case j.stream:
+		httpstream.WriteImageStreamCompleted(j.c, j.model, data)
+		httpstream.WriteImageStreamDone(j.c)
+	default:
+		j.c.JSON(http.StatusOK, officialtypes.NewImageGenerationResponse(data))
+	}
+}
+
+func (j *imageJob) generate(references []chatgpt.ImageEditReference) ([]chatgpt.ImageGenerationResult, string, error) {
+	if len(references) == 0 {
+		return chatgpt.GeneratePictureConversationImages(j.client, j.account, j.turnStile, j.prompt, j.model, j.account.Proxy)
+	}
+	return chatgpt.GeneratePictureConversationImagesWithReferences(j.client, j.account, j.turnStile, j.prompt, j.model, j.account.Proxy, references)
+}
+
+// convert 按 response_format 转换单张结果，b64_json 缺失时下载原图编码。
+func (j *imageJob) convert(result chatgpt.ImageGenerationResult) (officialtypes.ImageGenerationData, error) {
+	item := officialtypes.ImageGenerationData{RevisedPrompt: j.prompt}
+	if j.responseFormat != "b64_json" {
+		item.URL = result.URL
+		if item.URL == "" {
+			item.B64JSON = result.B64JSON
 		}
-		c.JSON(500, gin.H{"error": gin.H{
-			"message": "No image result found in response",
-			"type":    "image_generation_error",
-			"param":   nil,
-			"code":    "image_generation_error",
-		}})
-		return
+		return item, nil
 	}
-	if stream {
-		writeImageStreamEvent(c, "image.generation.completed", imageStreamCompleted{
-			Object:  "image.generation.completed",
-			Created: 0,
-			Model:   imageRequest.Model,
-			Data:    data,
-		})
-		writeImageStreamDone(c)
-		return
+	item.B64JSON = result.B64JSON
+	if item.B64JSON == "" && result.URL != "" {
+		imageBytes, err := chatgpt.DownloadImageBytes(j.client, result.URL, j.account)
+		if err != nil {
+			return item, err
+		}
+		item.B64JSON = base64.StdEncoding.EncodeToString(imageBytes)
 	}
-	c.JSON(200, officialtypes.NewImageGenerationResponse(data))
+	return item, nil
 }
 
 // ─── Image Edit / Variation types ────────────────────────────────
@@ -344,16 +215,6 @@ type editImageInput struct {
 	Data        []byte
 	Filename    string
 	ContentType string
-}
-
-// imageEditImageReferenceFields 与 chatgpt2api/api/image_inputs.IMAGE_REFERENCE_FIELDS 对齐。
-var imageEditImageReferenceFields = map[string]bool{
-	"image":       true,
-	"image[]":     true,
-	"images":      true,
-	"images[]":    true,
-	"image_url":   true,
-	"image_url[]": true,
 }
 
 func normalizeImageEditImages(rawImages []interface{}) []editImageInput {
@@ -501,77 +362,6 @@ func imageEditConvertURL(client httpclient.AuroraHttpClient, raw string) (editIm
 	return item, true, err
 }
 
-func resolveEditImageSources(c *gin.Context, body map[string]interface{}, client httpclient.AuroraHttpClient) ([]editImageInput, error) {
-	out := make([]editImageInput, 0, 2)
-	appendValue := func(v interface{}) error {
-		switch t := v.(type) {
-		case string:
-			item, ok, err := imageEditConvertURL(client, t)
-			if err != nil {
-				return err
-			}
-			if ok {
-				out = append(out, item)
-			}
-		case map[string]interface{}:
-			if urlVal, ok := t["image_url"]; ok {
-				if s, ok := urlVal.(string); ok {
-					item, _, err := imageEditConvertURL(client, s)
-					if err != nil {
-						return err
-					}
-					out = append(out, item)
-				}
-			} else if u, ok := t["url"]; ok {
-				if s, ok := u.(string); ok {
-					item, _, err := imageEditConvertURL(client, s)
-					if err != nil {
-						return err
-					}
-					out = append(out, item)
-				}
-			} else if b64, ok := t["b64_json"].(string); ok && b64 != "" {
-				item, err := imageEditReadJSONImage([]byte(b64), "image.png", "image/png")
-				if err != nil {
-					return err
-				}
-				out = append(out, item)
-			} else if b64, ok := t["base64"].(string); ok && b64 != "" {
-				item, err := imageEditReadJSONImage([]byte(b64), "image.png", "image/png")
-				if err != nil {
-					return err
-				}
-				out = append(out, item)
-			}
-		}
-		return nil
-	}
-
-	for _, key := range []string{"images", "image", "image_url"} {
-		val, ok := body[key]
-		if !ok || val == nil {
-			continue
-		}
-		switch arr := val.(type) {
-		case []interface{}:
-			for _, item := range arr {
-				if err := appendValue(item); err != nil {
-					return nil, err
-				}
-			}
-		case string:
-			if err := appendValue(arr); err != nil {
-				return nil, err
-			}
-		case map[string]interface{}:
-			if err := appendValue(arr); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return out, nil
-}
-
 // collectResponsesAPIParts 从 Responses API 风格的 input / content / messages 提取文本和图片。
 func collectResponsesAPIParts(raw interface{}) (string, []string) {
 	if raw == nil {
@@ -683,7 +473,7 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 				n = v
 			}
 		}
-		stream = isStreamTrue(streamVal)
+		stream = httpstream.IsStreamTrue(streamVal)
 	}
 
 	if contentType == "application/json" {
@@ -702,12 +492,7 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 			Messages       interface{}                     `json:"messages,omitempty"`
 		}
 		if err := c.BindJSON(&body); err != nil {
-			c.JSON(400, gin.H{"error": gin.H{
-				"message": "Request must be proper JSON",
-				"type":    "invalid_request_error",
-				"param":   nil,
-				"code":    err.Error(),
-			}})
+			apierrors.InvalidRequest(c, "Request must be proper JSON", err.Error())
 			return
 		}
 		prompt = strings.TrimSpace(body.Prompt)
@@ -716,17 +501,13 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 		responseFormat = body.ResponseFormat
 		stream = body.Stream
 
-		client := bogdanfinn.NewStdClient()
+		// 仅当存在 http(s) 引用时才会用到，由 imageEditDownloadHTTPURL 按需创建
+		var client httpclient.AuroraHttpClient
 
 		for _, src := range body.Images {
 			item, _, err := imageEditConvertURL(client, src.ImageURL)
 			if err != nil {
-				c.JSON(400, gin.H{"error": gin.H{
-					"message": "invalid image reference: " + err.Error(),
-					"type":    "invalid_request_error",
-					"param":   "images",
-					"code":    "invalid_image",
-				}})
+				invalidParam(c, "images", "invalid image reference: "+err.Error(), "invalid_image")
 				return
 			}
 			if len(item.Data) > 0 {
@@ -736,12 +517,7 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 		if body.Image != nil {
 			item, _, err := imageEditConvertURL(client, body.Image.ImageURL)
 			if err != nil {
-				c.JSON(400, gin.H{"error": gin.H{
-					"message": "invalid image reference: " + err.Error(),
-					"type":    "invalid_request_error",
-					"param":   "image",
-					"code":    "invalid_image",
-				}})
+				invalidParam(c, "image", "invalid image reference: "+err.Error(), "invalid_image")
 				return
 			}
 			if len(item.Data) > 0 {
@@ -781,12 +557,7 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 		for _, p := range imageParts {
 			item, _, err := imageEditConvertURL(client, p)
 			if err != nil {
-				c.JSON(400, gin.H{"error": gin.H{
-					"message": "invalid image reference: " + err.Error(),
-					"type":    "invalid_request_error",
-					"param":   "input",
-					"code":    "invalid_image",
-				}})
+				invalidParam(c, "input", "invalid image reference: "+err.Error(), "invalid_image")
 				return
 			}
 			if len(item.Data) > 0 {
@@ -799,12 +570,7 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 	} else {
 		form, err := c.MultipartForm()
 		if err != nil {
-			c.JSON(400, gin.H{"error": gin.H{
-				"message": "Request must be multipart/form-data or application/json: " + err.Error(),
-				"type":    "invalid_request_error",
-				"param":   nil,
-				"code":    "invalid_multipart",
-			}})
+			apierrors.InvalidRequest(c, "Request must be multipart/form-data or application/json: "+err.Error(), "invalid_multipart")
 			return
 		}
 		parseFormFields(
@@ -823,9 +589,8 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 			}
 		}
 		if vs, ok := form.Value["image_url"]; ok {
-			client := bogdanfinn.NewStdClient()
 			for _, s := range vs {
-				item, _, err := imageEditConvertURL(client, s)
+				item, _, err := imageEditConvertURL(nil, s)
 				if err == nil && len(item.Data) > 0 {
 					imageSources = append(imageSources, item)
 				}
@@ -841,260 +606,41 @@ func (h *ImageHandler) runImageEditFlow(c *gin.Context, asVariation bool) {
 	}
 
 	if len(imageSources) == 0 {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": "Missing required image input. Provide multipart 'image'/'images' field, or JSON 'image'/'images' field with image_url.",
-			"type":    "invalid_request_error",
-			"param":   "image",
-			"code":    "missing_required_parameter",
-		}})
+		invalidParam(c, "image", "Missing required image input. Provide multipart 'image'/'images' field, or JSON 'image'/'images' field with image_url.", "missing_required_parameter")
 		return
 	}
 	if !asVariation && prompt == "" {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": "Missing required parameter: prompt",
-			"type":    "invalid_request_error",
-			"param":   "prompt",
-			"code":    "missing_required_parameter",
-		}})
+		invalidParam(c, "prompt", "Missing required parameter: prompt", "missing_required_parameter")
 		return
 	}
-	if n <= 0 {
-		n = 1
-	}
-	if n > 10 {
-		n = 10
-	}
-	if responseFormat == "" {
-		responseFormat = "b64_json"
-	}
-	stream = requestStreamFlag(c, stream)
+	stream = httpstream.RequestStreamFlag(c, stream)
 
-	account, _, err := resolveAccount(c, h.accountPool, h.cfg, true)
-	if err != nil {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": err.Error(),
-			"type":    "authorization_error",
-			"param":   "Authorization",
-			"code":    400,
-		}})
+	account, ok := requireAccount(c, h.accountPool, h.cfg, "Images API", accounts.CapImageGenerate)
+	if !ok {
 		return
 	}
-	if account == nil || account.Token == "" {
-		c.JSON(400, gin.H{"error": "Images API requires a logged-in ChatGPT access token."})
-		c.Abort()
-		return
-	}
-	if !account.Type.Satisfies(accounts.CapImageGenerate) {
-		c.JSON(403, gin.H{"error": "Images API requires a logged-in ChatGPT account."})
-		return
-	}
+	feature, capability := "Image edit", accounts.CapImageEdit
 	if asVariation {
-		if !account.Type.Satisfies(accounts.CapImageVariation) {
-			c.JSON(403, gin.H{"error": "Image variation requires a logged-in ChatGPT account."})
-			return
-		}
-	} else {
-		if !account.Type.Satisfies(accounts.CapImageEdit) {
-			c.JSON(403, gin.H{"error": "Image edit requires a logged-in ChatGPT account."})
-			return
-		}
+		feature, capability = "Image variation", accounts.CapImageVariation
 	}
-
-	proxyUrl := account.Proxy
-	var editClient *bogdanfinn.TlsClient
-	if c, ok := account.Client.(*bogdanfinn.TlsClient); ok && c != nil {
-		editClient = c
-	} else {
-		editClient = setupClientWithProxy(proxyUrl)
-		editClient.SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
+	if !account.Type.Satisfies(capability) {
+		c.JSON(http.StatusForbidden, gin.H{"error": feature + " requires a logged-in ChatGPT account."})
+		return
 	}
-	turnStile, status, err := chatgpt.InitSentinel(editClient, account, proxyUrl, 0)
-	if err != nil {
-		if status == http.StatusUnauthorized {
-			h.accountPool.ReportFailure(account)
-		}
-		c.JSON(status, gin.H{
-			"message": err.Error(),
-			"type":    "InitTurnStile_request_error",
-			"param":   err,
-			"code":    status,
-		})
+	client := clientFor(account)
+	turnStile, ok := initSentinel(c, h.accountPool, client, account)
+	if !ok {
 		return
 	}
 
+	job := newImageJob(c, client, account, turnStile, prompt, model, responseFormat, n)
+	job.stream = stream
 	if stream {
-		writeImageStreamHeader(c)
+		httpstream.WriteImageStreamHeader(c)
 	}
-
-	// 1) 上传所有源图
-	references := make([]chatgpt.ImageEditReference, 0, len(imageSources))
-	for idx, src := range imageSources {
-		uploaded, upStatus, upErr := chatgpt.UploadFile(editClient, account, proxyUrl, src.Filename, src.ContentType, src.Data)
-		if upErr != nil {
-			if stream {
-				writeImageStreamEvent(c, "image.generation.error", gin.H{
-					"object":  "image.generation.error",
-					"index":   idx,
-					"message": "upload image failed: " + upErr.Error(),
-				})
-				writeImageStreamDone(c)
-				return
-			}
-			c.JSON(upStatus, gin.H{"error": gin.H{
-				"message": "upload image failed: " + upErr.Error(),
-				"type":    "image_upload_error",
-				"param":   fmt.Sprintf("image[%d]", idx),
-				"code":    "image_upload_error",
-			}})
-			return
-		}
-		references = append(references, chatgpt.ImageEditReference{
-			FileID:   uploaded.FileID,
-			Width:    uploaded.Width,
-			Height:   uploaded.Height,
-			Size:     int(uploaded.Bytes),
-			MimeType: uploaded.MimeType,
-			Filename: uploaded.Filename,
-		})
-	}
-
-	// 2) 调起带 reference 的 image conversation,循环 n 次以满足 N
-	var data []officialtypes.ImageGenerationData
-	for i := 0; i < n; i++ {
-		if stream {
-			writeImageStreamEvent(c, "image.generation.chunk", imageStreamChunk{
-				Object:       "image.generation.chunk",
-				Index:        i,
-				Total:        n,
-				Created:      0,
-				Model:        model,
-				ProgressText: fmt.Sprintf("Generating image %d/%d ...", i+1, n),
-			})
-		}
-		imageResults, upstreamText, err := chatgpt.GeneratePictureConversationImagesWithReferences(editClient, account, turnStile, prompt, model, proxyUrl, references)
-		if err != nil {
-			if stream {
-				writeImageStreamEvent(c, "image.generation.error", gin.H{
-					"object":  "image.generation.error",
-					"index":   i,
-					"total":   n,
-					"message": err.Error(),
-				})
-				writeImageStreamDone(c)
-				return
-			}
-			c.JSON(500, gin.H{"error": gin.H{
-				"message": err.Error(),
-				"type":    "image_generation_error",
-				"param":   nil,
-				"code":    "image_generation_error",
-			}})
-			return
-		}
-		for _, imageResult := range imageResults {
-			item := officialtypes.ImageGenerationData{
-				RevisedPrompt: prompt,
-			}
-			if responseFormat == "b64_json" {
-				if imageResult.B64JSON != "" {
-					item.B64JSON = imageResult.B64JSON
-				} else if imageResult.URL != "" {
-					imageBytes, err := chatgpt.DownloadImageBytes(editClient, imageResult.URL, account)
-					if err != nil {
-						if stream {
-							writeImageStreamEvent(c, "image.generation.error", gin.H{
-								"object":  "image.generation.error",
-								"index":   i,
-								"total":   n,
-								"message": err.Error(),
-							})
-							writeImageStreamDone(c)
-							return
-						}
-						c.JSON(500, gin.H{"error": gin.H{
-							"message": err.Error(),
-							"type":    "image_download_error",
-							"param":   nil,
-							"code":    "image_download_error",
-						}})
-						return
-					}
-					item.B64JSON = base64.StdEncoding.EncodeToString(imageBytes)
-				}
-			} else {
-				item.URL = imageResult.URL
-				if item.URL == "" && imageResult.B64JSON != "" {
-					item.B64JSON = imageResult.B64JSON
-				}
-			}
-			data = append(data, item)
-			if stream {
-				writeImageStreamEvent(c, "image.generation.result", imageStreamResult{
-					Object:  "image.generation.result",
-					Index:   len(data) - 1,
-					Total:   n,
-					Created: 0,
-					Model:   model,
-					Data:    []officialtypes.ImageGenerationData{item},
-				})
-			}
-			if len(data) >= n {
-				break
-			}
-		}
-		if len(imageResults) == 0 && upstreamText != "" {
-			if stream {
-				writeImageStreamEvent(c, "image.generation.error", gin.H{
-					"object":  "image.generation.error",
-					"index":   i,
-					"total":   n,
-					"message": "No image result found in response: " + upstreamText,
-				})
-				writeImageStreamDone(c)
-				return
-			}
-			c.JSON(500, gin.H{"error": gin.H{
-				"message": "No image result found in response: " + upstreamText,
-				"type":    "image_generation_error",
-				"param":   nil,
-				"code":    "image_generation_error",
-			}})
-			return
-		}
-		if len(data) >= n {
-			break
-		}
-	}
-	if len(data) == 0 {
-		if stream {
-			writeImageStreamEvent(c, "image.generation.error", gin.H{
-				"object":  "image.generation.error",
-				"message": "No image result found in response",
-			})
-			writeImageStreamDone(c)
-			return
-		}
-		c.JSON(500, gin.H{"error": gin.H{
-			"message": "No image result found in response",
-			"type":    "image_generation_error",
-			"param":   nil,
-			"code":    "image_generation_error",
-		}})
+	references, ok := job.upload(imageSources)
+	if !ok {
 		return
 	}
-	if stream {
-		writeImageStreamEvent(c, "image.generation.completed", imageStreamCompleted{
-			Object:  "image.generation.completed",
-			Created: 0,
-			Model:   model,
-			Data:    data,
-		})
-		writeImageStreamDone(c)
-		return
-	}
-	if asVariation {
-		c.JSON(200, officialtypes.NewImageVariationResponse(data))
-	} else {
-		c.JSON(200, officialtypes.NewImageEditResponse(data))
-	}
+	job.run(references)
 }

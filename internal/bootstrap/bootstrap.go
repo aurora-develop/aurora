@@ -16,6 +16,7 @@ import (
 	"aurora/internal/config"
 	"aurora/internal/handler"
 	"aurora/internal/proxy"
+	"aurora/util"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -45,6 +46,7 @@ func Init() (*App, error) {
 
 	profiles := accounts.DefaultProfiles
 	var accs []*accounts.Account
+	var pending []*accounts.Account // 需要先兑换 access_token 的账号
 
 	// 去重 key: chatgpt_account_id (for free/puid) 或 token (for noauth/refresh)
 	seen := make(map[string]bool)
@@ -69,8 +71,7 @@ func Init() (*App, error) {
 
 	// 2. refresh_tokens.txt — 带 refresh_token，可续期
 	for _, t := range accounts.LoadTokensFromFile("refresh_tokens.txt") {
-		// 立即交换一次获取 access_token 才能解析 chatgpt_account_id
-		// 先用 refresh_token 本身做去重 key,避免重复交换
+		// 用 refresh_token 本身做去重 key,避免重复交换
 		key := "refresh:" + t.Token
 		if seen[key] {
 			continue
@@ -81,15 +82,8 @@ func Init() (*App, error) {
 		acct.RefreshToken = t.Token
 		acct.TeamUserID = t.TeamID
 		acct.Proxy = proxyPool.Allocate()
-		// 立即交换一次获取 access_token
-		if exchangeRefreshToken(acct) {
-			// exchange 成功后从 access_token 解析 chatgpt_account_id
-			acct.ChatGPTAccountID = accounts.ExtractChatGPTAccountID(acct.Token)
-			acct.Status = accounts.StatusActive
-		} else {
-			acct.Status = accounts.StatusExpired
-		}
 		accs = append(accs, acct)
+		pending = append(pending, acct)
 	}
 
 	// 3. session_tokens.txt — ChatGPT session token，用于免费账号续期
@@ -104,15 +98,8 @@ func Init() (*App, error) {
 		acct.SessionToken = t.Token
 		acct.TeamUserID = t.TeamID
 		acct.Proxy = proxyPool.Allocate()
-		// 立即交换一次获取 access_token
-		if exchangeSessionToken(acct) {
-			// exchange 成功后从 access_token 解析 chatgpt_account_id
-			acct.ChatGPTAccountID = accounts.ExtractChatGPTAccountID(acct.Token)
-			acct.Status = accounts.StatusActive
-		} else {
-			acct.Status = accounts.StatusExpired
-		}
 		accs = append(accs, acct)
+		pending = append(pending, acct)
 	}
 
 	// 4. free_tokens.txt — 设备 UUID
@@ -146,19 +133,14 @@ func Init() (*App, error) {
 		_ = acct.InitClient()
 	}
 
+	// 首次计 token 需要加载词表，放到后台预热
+	go util.WarmTokenizer()
+	activateAccounts(pending, renewToken)
+
 	accountPool := accounts.NewPool(accs)
 
 	// 启动健康检查（每 10 分钟续期过期 token）
-	renewFn := func(acct *accounts.Account) bool {
-		if acct.RefreshToken != "" {
-			return exchangeRefreshToken(acct)
-		}
-		if acct.SessionToken != "" {
-			return exchangeSessionToken(acct)
-		}
-		return false
-	}
-	stopHealthCheck := accountPool.StartHealthCheck(10*time.Minute, renewFn)
+	stopHealthCheck := accountPool.StartHealthCheck(10*time.Minute, renewToken)
 	stopTempGC := accountPool.StartTempAccountGC(10*time.Minute, 1*time.Minute)
 
 	// 注册路由
@@ -173,6 +155,39 @@ func Init() (*App, error) {
 			stopTempGC()
 		},
 	}, nil
+}
+
+// tokenExchangeConcurrency 限制启动时的并发兑换数，避免瞬时请求过多触发风控。
+const tokenExchangeConcurrency = 4
+
+// activateAccounts 并发兑换 access_token 并设置账号状态，全部完成后返回。
+func activateAccounts(pending []*accounts.Account, exchange accounts.TokenRenewer) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, tokenExchangeConcurrency)
+	for _, acct := range pending {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if !exchange(acct) {
+				acct.Status = accounts.StatusExpired
+				return
+			}
+			acct.ChatGPTAccountID = accounts.ExtractChatGPTAccountID(acct.Token)
+			acct.Status = accounts.StatusActive
+		})
+	}
+	wg.Wait()
+}
+
+// renewToken 用账号持有的长期凭据换取新的 access_token。
+func renewToken(acct *accounts.Account) bool {
+	switch {
+	case acct.RefreshToken != "":
+		return exchangeRefreshToken(acct)
+	case acct.SessionToken != "":
+		return exchangeSessionToken(acct)
+	}
+	return false
 }
 
 // exchangeRefreshToken 用 refresh_token 换 access_token，使用账号自身的 Client（已绑定代理）

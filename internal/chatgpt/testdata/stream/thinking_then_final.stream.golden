@@ -1,0 +1,20 @@
+{
+  "output": "data: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\",\"sentinel\":{\"delta\":\"think\",\"event\":\"thinking\",\"kind\":\"analysis\"}}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\"}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\",\"sentinel\":{\"delta\":\"ing hard\",\"event\":\"thinking\",\"kind\":\"analysis\"}}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"reasoning_content\":\"ing hard\"},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\"}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"done\",\"role\":\"assistant\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\" deal\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}],\"conversation_id\":\"conv-1\"}\n\n",
+  "text": "done deal",
+  "thinking": "thinking hard",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "delta": "think",
+      "event": "thinking",
+      "kind": "analysis"
+    },
+    {
+      "delta": "ing hard",
+      "event": "thinking",
+      "kind": "analysis"
+    }
+  ]
+}

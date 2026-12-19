@@ -14,17 +14,25 @@ import (
 var ErrNoAvailable = errors.New("no available account of the requested type")
 
 // Pool 账号池管理，按类型分三个数组，Acquire 直接取无需遍历
-// 临时账号存放在单独的 map[string]*Account 中,以 token hash 为 key
+// 临时账号存放在单独的 map 中,以凭据 hash 为 key
 type Pool struct {
-	mu       sync.Mutex
-	noauth   []*Account
-	free     []*Account
-	puid     []*Account
-	cursors  [3]int // 0=noauth,1=free,2=puid
+	mu      sync.Mutex
+	noauth  []*Account
+	free    []*Account
+	puid    []*Account
+	cursors [3]int // 0=noauth,1=free,2=puid
 
-	// 临时账号 (外部传入的 accessToken 创建的)
-	tempMu    sync.RWMutex
-	temporary map[string]*Account // key = tokenHash
+	// 临时账号 (由请求携带的外部凭据创建)
+	tempMu    sync.Mutex
+	temporary map[string]*tempEntry // key = 凭据 hash
+}
+
+// tempEntry 是一个临时账号槽位。mu 串行化同一凭据的创建过程，
+// 保证并发请求不会重复建立 TLS client 或重复兑换一次性的 refresh token。
+type tempEntry struct {
+	mu       sync.Mutex
+	account  *Account
+	lastUsed time.Time // 受 Pool.tempMu 保护
 }
 
 // typeIndex 返回 AccountType 在 cursors 中的索引
@@ -54,7 +62,7 @@ func (p *Pool) sliceFor(t AccountType) *[]*Account {
 
 func NewPool(initial []*Account) *Pool {
 	pool := &Pool{
-		temporary: make(map[string]*Account),
+		temporary: make(map[string]*tempEntry),
 	}
 	for _, acct := range initial {
 		pool.AddAccount(acct)
@@ -100,6 +108,7 @@ func (p *Pool) Acquire(acctType AccountType) (*Account, error) {
 		if entries[cur].Status == StatusActive {
 			p.cursors[idx] = (cur + 1) % len(entries)
 			entries[cur].TotalCalls++
+			entries[cur].LastUsed = time.Now()
 			return entries[cur], nil
 		}
 	}
@@ -164,81 +173,167 @@ func (p *Pool) StartHealthCheck(interval time.Duration, renew TokenRenewer) func
 }
 
 func (p *Pool) runHealthCheck(renew TokenRenewer) {
+	if renew == nil {
+		return
+	}
 	for _, acct := range p.ExpiredAccounts() {
-		if acct.Status == StatusExpired && renew != nil {
-			if renew(acct) {
-				p.mu.Lock()
-				acct.Status = StatusActive
-				p.mu.Unlock()
-				log.Printf("[health] account %s renewed successfully", acct.ID[:8])
+		// 续期会改写 Token / SessionToken。过期账号可能仍被进行中的请求引用，
+		// 因此在副本上续期，成功后整体替换，避免并发读写同一个结构体。
+		p.mu.Lock()
+		renewed := *acct
+		p.mu.Unlock()
+		if !renew(&renewed) {
+			continue
+		}
+		renewed.Status = StatusActive
+		p.replace(acct, &renewed)
+		log.Printf("[health] account %.8s renewed successfully", renewed.ID)
+	}
+}
+
+// replace 用 next 原位替换池中的 old。
+func (p *Pool) replace(old, next *Account) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, list := range [][]*Account{p.noauth, p.free, p.puid} {
+		for i, acct := range list {
+			if acct == old {
+				list[i] = next
+				return
 			}
 		}
 	}
 }
 
-// ── 临时账号管理 (外部传入的 accessToken) ─────────────────────────
+func (p *Pool) isActive(acct *Account) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return acct.Status == StatusActive
+}
 
-// GetOrCreateTempAccount 获取或创建外部 token 对应的临时账号。
-// 命中已有临时账号:刷新 LastUsed;未命中:用 fingerprint 创建新的,绑代理、随机 UA、InitClient。
-// 池里池外都查(为了去重)。
+// ── 临时账号管理 (外部传入的凭据) ─────────────────────────
+
+// GetOrCreateTempAccount 获取或创建外部 access token 对应的临时账号。
 func (p *Pool) GetOrCreateTempAccount(token, userAgent string, proxyURL string) *Account {
-	tokenHash := tokenHashOf(token)
+	return p.GetOrCreateTeamAccount(token, "", userAgent, proxyURL)
+}
 
-	// 1) 查已有 (命中的同时刷新 LastUsed)
-	p.tempMu.RLock()
-	if existing, ok := p.temporary[tokenHash]; ok {
-		p.tempMu.RUnlock()
-		existing.LastUsed = time.Now()
-		return existing
-	}
-	p.tempMu.RUnlock()
-
-	// 2) 没命中,创建一个
-	fp := BrowserFingerprint{
-		OaiDeviceID:  uuid.NewString(),
-		OaiSessionID: uuid.NewString(),
-		UserAgent:    userAgent,
-		ScreenWidth:         1920,
-		ScreenHeight:        1080,
-		HardwareConcurrency: 8,
-		Platform:            "Win32",
-		TLSProfileName:      "chrome_154",
-	}
-	// 如果请求没传 User-Agent,用默认
-	if fp.UserAgent == "" {
-		fp.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
-	}
-	// 解析 JWT 拿 chatgpt_account_id
-	chatGPTID := ExtractChatGPTAccountID(token)
-
-	acct := NewAccount(uuid.NewString(), TypeFree, token)
-	acct.ChatGPTAccountID = chatGPTID
-	acct.Fingerprint = fp
-	acct.Proxy = proxyURL
-	acct.Status = StatusActive
-	acct.LastUsed = time.Now()
-	acct.IsTemporary = true
-	// 初始化专属 TLS client
-	_ = acct.InitClient()
-
-	// 3) 放入 map (可能有并发竞争,后写覆盖先写,反正同一个 token 效果一样)
-	p.tempMu.Lock()
-	if existing, ok := p.temporary[tokenHash]; ok {
-		p.tempMu.Unlock()
-		existing.LastUsed = time.Now()
-		return existing
-	}
-	p.temporary[tokenHash] = acct
-	p.tempMu.Unlock()
+// GetOrCreateTeamAccount 同 GetOrCreateTempAccount，但按工作区隔离：
+// 同一 token 选择不同 team 时使用各自的账号，避免并发请求互相改写 TeamUserID。
+func (p *Pool) GetOrCreateTeamAccount(token, teamID, userAgent, proxyURL string) *Account {
+	acct, _ := p.temp("access", token, teamID, nil, func() (*Account, error) {
+		fp := BrowserFingerprint{
+			OaiDeviceID:         uuid.NewString(),
+			OaiSessionID:        uuid.NewString(),
+			UserAgent:           userAgent,
+			ScreenWidth:         1920,
+			ScreenHeight:        1080,
+			HardwareConcurrency: 8,
+			Platform:            "Win32",
+			TLSProfileName:      "chrome_154",
+		}
+		// 如果请求没传 User-Agent,用默认
+		if fp.UserAgent == "" {
+			fp.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+		}
+		acct := NewAccount(uuid.NewString(), TypeFree, token)
+		acct.ChatGPTAccountID = ExtractChatGPTAccountID(token)
+		acct.TeamUserID = teamID
+		acct.Fingerprint = fp
+		acct.Proxy = proxyURL
+		acct.Status = StatusActive
+		_ = acct.InitClient()
+		return acct, nil
+	})
 	return acct
 }
 
-// TouchAccount 刷新临时账号的 LastUsed,让 GC 知道它在用。
-func (p *Pool) TouchAccount(account *Account) {
-	if account == nil {
+// GetOrCreateDeviceAccount 获取匿名设备 UUID 对应的账号。
+//
+// TLS client 在同一 UUID 的请求间复用；返回的是副本，因为匿名流程在 401 时会
+// 就地更换 Token，不能让这种改写泄漏到并发请求。
+func (p *Pool) GetOrCreateDeviceAccount(deviceID string) (*Account, error) {
+	acct, err := p.temp("device", deviceID, "", nil, func() (*Account, error) {
+		acct := NewAccount(deviceID, TypeNoAuth, deviceID)
+		if err := acct.InitClient(); err != nil {
+			return nil, err
+		}
+		acct.Status = StatusActive
+		return acct, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	copied := *acct
+	return &copied, nil
+}
+
+const (
+	// 提前于真实过期时间刷新，避免长对话中途失效。
+	tokenExpiryMargin = time.Minute
+	// access token 不含 exp 时的保守缓存时长。
+	defaultTokenLifetime = 10 * time.Minute
+)
+
+// GetOrCreateRefreshAccount 获取 refresh token 对应的账号，仅在首次使用、
+// access token 过期或账号被标记失效时才调用 exchange 兑换。
+func (p *Pool) GetOrCreateRefreshAccount(refreshToken, teamID string, exchange func() (*Account, error)) (*Account, error) {
+	usable := func(acct *Account) bool {
+		return p.isActive(acct) && time.Now().Before(acct.ExpiresAt)
+	}
+	return p.temp("refresh", refreshToken, teamID, usable, func() (*Account, error) {
+		acct, err := exchange()
+		if err != nil {
+			return nil, err
+		}
+		if expiry := ExtractExpiry(acct.Token); expiry.IsZero() {
+			acct.ExpiresAt = time.Now().Add(defaultTokenLifetime)
+		} else {
+			acct.ExpiresAt = expiry.Add(-tokenExpiryMargin)
+		}
+		acct.Status = StatusActive
+		return acct, nil
+	})
+}
+
+// temp 是临时账号的统一入口：命中则刷新使用时间，未命中或 usable 判定失效时创建。
+// 不同凭据之间互不阻塞。
+func (p *Pool) temp(kind, credential, teamID string, usable func(*Account) bool, create func() (*Account, error)) (*Account, error) {
+	key := tokenHashOf(kind + "\x00" + credential + "\x00" + teamID)
+	p.tempMu.Lock()
+	entry, ok := p.temporary[key]
+	if !ok {
+		entry = &tempEntry{}
+		p.temporary[key] = entry
+	}
+	entry.lastUsed = time.Now()
+	p.tempMu.Unlock()
+
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.account != nil && (usable == nil || usable(entry.account)) {
+		return entry.account, nil
+	}
+	acct, err := create()
+	if err != nil {
+		return nil, err
+	}
+	acct.IsTemporary = true
+	acct.LastUsed = time.Now()
+	stale := entry.account
+	entry.account = acct
+	closeIdle(stale)
+	return acct, nil
+}
+
+// closeIdle 释放不再使用的账号所持有的空闲连接；进行中的请求不受影响。
+func closeIdle(acct *Account) {
+	if acct == nil {
 		return
 	}
-	account.LastUsed = time.Now()
+	if client, ok := acct.Client.(interface{ CloseIdleConnections() }); ok {
+		client.CloseIdleConnections()
+	}
 }
 
 // StartTempAccountGC 启动后台 GC,清理 idle 超过 idleTimeout 的临时账号。
@@ -268,12 +363,19 @@ func (p *Pool) StartTempAccountGC(idleTimeout time.Duration, interval time.Durat
 
 func (p *Pool) evictIdleTempAccounts(idleTimeout time.Duration) {
 	now := time.Now()
+	var evicted []*tempEntry
 	p.tempMu.Lock()
-	defer p.tempMu.Unlock()
-	for hash, acct := range p.temporary {
-		if now.Sub(acct.LastUsed) > idleTimeout {
-			delete(p.temporary, hash)
+	for key, entry := range p.temporary {
+		if now.Sub(entry.lastUsed) > idleTimeout {
+			delete(p.temporary, key)
+			evicted = append(evicted, entry)
 		}
+	}
+	p.tempMu.Unlock()
+	for _, entry := range evicted {
+		entry.mu.Lock()
+		closeIdle(entry.account)
+		entry.mu.Unlock()
 	}
 }
 

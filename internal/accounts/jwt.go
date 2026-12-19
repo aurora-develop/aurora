@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 )
 
 // ParseJWTClaims 解析 JWT payload claims (不验证签名,只解析第二段)。
@@ -93,4 +94,17 @@ func ExtractPlanType(jwt string) string {
 	}
 	plan, _ := claims["chatgpt_plan_type"].(string)
 	return plan
+}
+
+// ExtractExpiry 从 JWT claims 中提取过期时间 (exp)。缺失或解析失败返回零值。
+func ExtractExpiry(jwt string) time.Time {
+	claims, err := ParseJWTClaims(jwt)
+	if err != nil {
+		return time.Time{}
+	}
+	exp, _ := claims["exp"].(float64)
+	if exp <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(exp), 0)
 }

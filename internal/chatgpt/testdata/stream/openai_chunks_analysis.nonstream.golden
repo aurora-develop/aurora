@@ -1,0 +1,14 @@
+{
+  "output": "",
+  "text": "ok",
+  "thinking": "hmm",
+  "conversation_id": "conv-1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "delta": "hmm",
+      "event": "thinking",
+      "kind": "analysis"
+    }
+  ]
+}

@@ -8,31 +8,42 @@ import (
 	official_types "aurora/typings/official"
 )
 
-func ConvertToString(chatgpt_response *chatgpt_types.ChatGPTResponse, previous_text *typings.StringStruct, role bool, model string) string {
-	currentText := firstTextPart(chatgpt_response.Message.Content.Parts)
-	// delta 计算: 仅当 previous 是 current 的前缀时才发尾部增量。
-	// 旧实现 strings.Replace(current, previous, "", 1) 会删除 previous 在 current 中
-	// 的"任意首次出现"—— 当某个非累积帧(工具消息/整消息重写)重置了 previous_text,
-	// 后续全文又恰好在中段包含该字符串时,会把前半截正文整体吞掉(内容从中间开始)。
-	var deltaText string
-	if previous_text.Text == "" {
-		deltaText = currentText
-	} else if strings.HasPrefix(currentText, previous_text.Text) {
-		deltaText = currentText[len(previous_text.Text):]
-	} else {
-		// 不匹配: 内容被上游重写(非累积帧),整段重发。
-		// 注意不能用 strings.Contains 找中段匹配后裁剪 —— 那会把首次出现处之前的
-		// 正文整体吞掉(输出从半截开始)。宁可整段重发,不能丢内容。
-		deltaText = currentText
+// sourceMarker 单独到达时表示引用标记的开头，需等后续帧补全。
+const sourceMarker = "【"
+
+// NextChunk 计算累计响应相对 previousText 的增量，并生成对应的流式 chunk。
+// ok 为 false 时没有可发送的内容，pending 表示收到了孤立的引用标记开头。
+func NextChunk(response *chatgpt_types.ChatGPTResponse, previousText *typings.StringStruct, role bool, model string) (chunk official_types.ChatCompletionChunk, pending bool, ok bool) {
+	currentText := firstTextPart(response.Message.Content.Parts)
+	// 仅当 previous 是 current 的前缀时才发尾部增量；否则说明内容被上游重写
+	// (非累积帧)，整段重发。不能用 strings.Contains/Replace 找中段匹配后裁剪 ——
+	// 那会把首次出现处之前的正文吞掉。宁可整段重发，不能丢内容。
+	deltaText := currentText
+	if strings.HasPrefix(currentText, previousText.Text) {
+		deltaText = currentText[len(previousText.Text):]
 	}
-	translated_response := official_types.NewChatCompletionChunk(deltaText, model)
+	if !role && (deltaText == "" || deltaText == sourceMarker) {
+		return chunk, deltaText == sourceMarker, false
+	}
+	chunk = official_types.NewChatCompletionChunk(deltaText, model)
 	if role {
-		translated_response.Choices[0].Delta.Role = chatgpt_response.Message.Author.Role
-	} else if translated_response.Choices[0].Delta.Content == "" || translated_response.Choices[0].Delta.Content == "【" {
-		return translated_response.Choices[0].Delta.Content
+		chunk.Choices[0].Delta.Role = response.Message.Author.Role
 	}
-	previous_text.Text = currentText
-	return "data: " + translated_response.String() + "\n\n"
+	previousText.Text = currentText
+	return chunk, false, true
+}
+
+// ConvertToString 是 NextChunk 的 SSE 文本形式。
+func ConvertToString(chatgpt_response *chatgpt_types.ChatGPTResponse, previous_text *typings.StringStruct, role bool, model string) string {
+	chunk, pending, ok := NextChunk(chatgpt_response, previous_text, role, model)
+	switch {
+	case ok:
+		return "data: " + chunk.String() + "\n\n"
+	case pending:
+		return sourceMarker
+	default:
+		return ""
+	}
 }
 
 func firstTextPart(parts []interface{}) string {

@@ -77,10 +77,16 @@ func EventName(line string) (string, bool) {
 
 // HandoffTopicFromPayload 从 SSE 载荷中提取 stream handoff topic ID。
 func HandoffTopicFromPayload(payload string, currentEvent string) (string, bool) {
-	var raw map[string]interface{}
-	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+	raw, ok := decodeObject(payload)
+	if !ok {
 		return "", false
 	}
+	return HandoffTopic(raw, currentEvent)
+}
+
+// HandoffTopic 从已解码的载荷中提取 stream handoff topic ID。
+// 第二个返回值表示该载荷属于控制帧，调用方应跳过后续消息解析。
+func HandoffTopic(raw map[string]interface{}, currentEvent string) (string, bool) {
 	eventType, _ := raw["type"].(string)
 	if eventType == "stream_handoff" {
 		if topicID := handoffTopicFromEvent(raw); topicID != "" {
@@ -282,7 +288,8 @@ func IsUsableConversationResponse(response chatgpt_types.ChatGPTResponse) bool {
 
 // ResponseFromValue 从 interface{} 中提取 ChatGPTResponse。
 func ResponseFromValue(value interface{}) (chatgpt_types.ChatGPTResponse, bool) {
-	if value == nil {
+	// 只有 JSON 对象才可能解码成响应结构；逐 token 的字符串增量在这里直接返回。
+	if _, ok := value.(map[string]interface{}); !ok {
 		return chatgpt_types.ChatGPTResponse{}, false
 	}
 	data, err := json.Marshal(value)
@@ -307,18 +314,21 @@ func ResponseFromValue(value interface{}) (chatgpt_types.ChatGPTResponse, bool) 
 // ── Sentinel 收集 ──
 
 // SentinelsFromResponse 从 ChatGPTResponse 中提取所有 sentinel 事件。
+//
+// sentinel 只可能出现在未定型的字段里，直接遍历这些字段即可；
+// 不要序列化整个响应 —— 那会让每个增量帧都重新编码一遍累计全文。
 func SentinelsFromResponse(response chatgpt_types.ChatGPTResponse) []map[string]interface{} {
-	var raw map[string]interface{}
-	data, err := json.Marshal(response)
-	if err != nil {
-		return nil
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil
-	}
 	var sentinel []map[string]interface{}
-	collectSentinelsFromValue(raw["sentinel"], &sentinel)
-	collectSentinelsFromValue(raw["message"], &sentinel)
+	message := &response.Message
+	if len(message.Author.Metadata) > 0 {
+		collectSentinelsFromValue(message.Author.Metadata, &sentinel)
+	}
+	collectSentinelsFromValue(message.Author.Name, &sentinel)
+	collectSentinelsFromValue(message.UpdateTime, &sentinel)
+	collectSentinelsFromValue(message.EndTurn, &sentinel)
+	for _, part := range message.Content.Parts {
+		collectSentinelsFromValue(part, &sentinel)
+	}
 	return sentinel
 }
 
@@ -350,6 +360,16 @@ type PatchState struct {
 	CiteAlts map[string]string
 	// nextRefIdx assigns the next index for content_references objects.
 	nextRefIdx int
+	// text 承载正文的逐 token 追加。
+	text TextBuffer
+}
+
+// AppendText 把增量追加到正文第一段。
+func (state *PatchState) AppendText(delta string) {
+	EnsurePatchDefaults(state)
+	parts := state.Response.Message.Content.Parts
+	current, _ := parts[0].(string)
+	parts[0] = state.text.Append(current, delta)
 }
 
 // EnsurePatchDefaults 确保 patch state 的默认值。
@@ -363,7 +383,7 @@ func EnsurePatchDefaults(state *PatchState) {
 	if state.Response.Message.Content.ContentType == "" {
 		state.Response.Message.Content.ContentType = "text"
 	}
-	if state.Response.Message.Content.Parts == nil {
+	if len(state.Response.Message.Content.Parts) == 0 {
 		state.Response.Message.Content.Parts = []interface{}{""}
 	}
 	if state.Response.Message.Metadata.MessageType == "" {
@@ -440,11 +460,11 @@ func ApplyPatch(state *PatchState, patchPath string, operation string, value int
 		}
 	case strings.HasPrefix(patchPath, "/message/content/parts/0"):
 		if text, ok := value.(string); ok {
-			current, _ := state.Response.Message.Content.Parts[0].(string)
 			if operation == "append" {
-				text = current + text
+				state.AppendText(text)
+			} else {
+				state.Response.Message.Content.Parts[0] = text
 			}
-			state.Response.Message.Content.Parts[0] = text
 		}
 	case patchPath == "/message/metadata/message_type":
 		if text, ok := value.(string); ok {
@@ -707,6 +727,9 @@ func (p *CiteStreamPipeline) Flush(citeAlts map[string]string) string {
 //  2. 已闭合但 alt 未到的标记: 同样暂存(等待后续 alt patch);
 //  3. 暂存量超过 MaxCiteHoldBytes 时整体放行(由 ReplaceCiteMarkers 删除残缺标记)。
 func SplitCiteHold(text string, citeAlts map[string]string) (string, string) {
+	if !strings.ContainsRune(text, '') {
+		return text, ""
+	}
 	runes := []rune(text)
 	holdStart := -1
 	for i := 0; i < len(runes); {

@@ -1,24 +1,20 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
-	"time"
 
+	"aurora/httpclient"
 	"aurora/httpclient/bogdanfinn"
 	"aurora/internal/accounts"
+	"aurora/internal/apierrors"
 	"aurora/internal/chatgpt"
 	"aurora/internal/config"
 	chatgpt_types "aurora/typings/chatgpt"
 	officialtypes "aurora/typings/official"
 	"aurora/util"
 
-	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -33,6 +29,11 @@ func respondError(c *gin.Context, status int, err error) {
 		"param":   nil,
 		"code":    http.StatusText(status),
 	}})
+}
+
+// invalidParam 返回指向具体参数的 invalid_request_error。
+func invalidParam(c *gin.Context, param, message, code string) {
+	apierrors.JSONError(c, http.StatusBadRequest, "invalid_request_error", message, &param, code)
 }
 
 // resolveAccount 从请求 Authorization header 解析账号
@@ -84,14 +85,11 @@ func resolveAccount(c *gin.Context, pool *accounts.Pool, cfg *config.Config, nee
 		if !cfg.EnableExternalToken {
 			return nil, http.StatusUnauthorized, errors.New("external access token disabled (set ENABLE_EXTERNAL_TOKEN=true)")
 		}
-		userAgent := c.GetHeader("User-Agent")
 		proxyURL := cfg.ProxyURL
 		if proxyURL == "" {
 			proxyURL = cfg.HTTPProxy
 		}
-		acct := pool.GetOrCreateTempAccount(token, userAgent, proxyURL)
-		acct.TeamUserID = teamAccountID
-		return acct, http.StatusOK, nil
+		return pool.GetOrCreateTeamAccount(token, teamAccountID, c.GetHeader("User-Agent"), proxyURL), http.StatusOK, nil
 	}
 
 	// UUID → noauth 账号
@@ -99,35 +97,26 @@ func resolveAccount(c *gin.Context, pool *accounts.Pool, cfg *config.Config, nee
 		if needsPaid {
 			return nil, http.StatusForbidden, errors.New("this endpoint requires a paid ChatGPT account")
 		}
-		acct := accounts.NewAccount(token, accounts.TypeNoAuth, token)
-		if err := acct.InitClient(); err != nil {
+		acct, err := pool.GetOrCreateDeviceAccount(token)
+		if err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
-		acct.Status = accounts.StatusActive
 		return acct, http.StatusOK, nil
 	}
 
-	// refresh_token → 换 access_token
+	// refresh_token → 换 access_token（有效期内复用，不重复兑换）
 	if teamAccountID != "" || len(token) > 64 {
-		client := bogdanfinn.NewStdClient()
-		result, status, err := chatgpt.GETTokenForRefreshToken(client, token, cfg.ProxyURL)
+		status := http.StatusOK
+		acct, err := pool.GetOrCreateRefreshAccount(token, teamAccountID, func() (*accounts.Account, error) {
+			var acct *accounts.Account
+			var err error
+			acct, status, err = exchangeExternalRefreshToken(token, teamAccountID, cfg.ProxyURL)
+			return acct, err
+		})
 		if err != nil {
 			return nil, status, err
 		}
-		if data, ok := result.(map[string]interface{}); ok {
-			if accessToken, ok := data["access_token"].(string); ok && accessToken != "" {
-				acct := accounts.NewAccount(accessToken, accounts.TypeFree, accessToken)
-				acct.TeamUserID = teamAccountID
-				acct.Proxy = cfg.ProxyURL
-				acct.RefreshToken = token
-				if err := acct.InitClient(); err != nil {
-					return nil, http.StatusInternalServerError, err
-				}
-				acct.Status = accounts.StatusActive
-				return acct, http.StatusOK, nil
-			}
-		}
-		return nil, http.StatusBadRequest, errors.New("refresh token response did not include access_token")
+		return acct, http.StatusOK, nil
 	}
 
 	// 兜底：从池里取
@@ -135,54 +124,127 @@ func resolveAccount(c *gin.Context, pool *accounts.Pool, cfg *config.Config, nee
 	if err != nil {
 		return nil, http.StatusUnauthorized, ErrNoAvailable
 	}
-	if needsPaid && acct.Type == accounts.TypeNoAuth {
-		return nil, http.StatusForbidden, errors.New("this endpoint requires a logged-in ChatGPT account")
-	}
-	acct.LastUsed = time.Now()
 	return acct, http.StatusOK, nil
+}
+
+func exchangeExternalRefreshToken(refreshToken, teamAccountID, proxyURL string) (*accounts.Account, int, error) {
+	result, status, err := chatgpt.GETTokenForRefreshToken(bogdanfinn.NewStdClient(), refreshToken, proxyURL)
+	if err != nil {
+		return nil, errorStatus(status), err
+	}
+	data, _ := result.(map[string]interface{})
+	accessToken, _ := data["access_token"].(string)
+	if accessToken == "" {
+		return nil, http.StatusBadRequest, errors.New("refresh token response did not include access_token")
+	}
+	acct := accounts.NewAccount(accessToken, accounts.TypeFree, accessToken)
+	acct.TeamUserID = teamAccountID
+	acct.Proxy = proxyURL
+	acct.RefreshToken = refreshToken
+	if err := acct.InitClient(); err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	return acct, http.StatusOK, nil
+}
+
+// errorStatus 保证错误响应使用错误状态码：上游可能以 200 返回缺字段的响应，
+// 传输失败时状态码则为 0。
+func errorStatus(status int) int {
+	if status < http.StatusBadRequest {
+		return http.StatusBadGateway
+	}
+	return status
+}
+
+// requireAccount 解析账号并校验登录态与能力，失败时直接写出错误响应。
+// feature 用于错误文案，如 "Images API"。
+func requireAccount(c *gin.Context, pool *accounts.Pool, cfg *config.Config, feature string, capability accounts.Capability) (*accounts.Account, bool) {
+	account, _, err := resolveAccount(c, pool, cfg, true)
+	if err != nil {
+		apierrors.AuthError(c, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	if account.Token == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": feature + " requires a logged-in ChatGPT access token."})
+		return nil, false
+	}
+	if !account.Type.Satisfies(capability) {
+		c.JSON(http.StatusForbidden, gin.H{"error": feature + " requires a logged-in ChatGPT account."})
+		return nil, false
+	}
+	return account, true
+}
+
+// clientFor 返回账号绑定的 HTTP client（已带指纹、代理与连接池）。
+// 账号尚未初始化 client 时才临时创建。
+func clientFor(account *accounts.Account) httpclient.AuroraHttpClient {
+	if account.Client != nil {
+		return account.Client
+	}
+	client := bogdanfinn.NewStdClient()
+	client.SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
+	if account.Proxy != "" {
+		_ = client.SetProxy(account.Proxy)
+	}
+	return client
+}
+
+// initSentinel 执行 sentinel 流程；401 时把账号标记为失效，失败时直接写出错误响应。
+func initSentinel(c *gin.Context, pool *accounts.Pool, client httpclient.AuroraHttpClient, account *accounts.Account) (*chatgpt.TurnStile, bool) {
+	turnStile, status, err := chatgpt.InitSentinel(client, account, account.Proxy, 0)
+	if err != nil {
+		if status == http.StatusUnauthorized {
+			pool.ReportFailure(account)
+		}
+		status = errorStatus(status)
+		c.JSON(status, gin.H{
+			"message": err.Error(),
+			"type":    "InitTurnStile_request_error",
+			"param":   err,
+			"code":    status,
+		})
+		return nil, false
+	}
+	return turnStile, true
 }
 
 // conversationClientOrder 执行标准的 conversation 流程：
 // sentinel → init → ws → prepare → POST
 //
-// 对齐 initialize/handlers.go:postConversationGptClientOrder
 // pool 参数用于在 sentinel 401 时标记账号不可用
-func conversationClientOrder(client **bogdanfinn.TlsClient, account *accounts.Account, translatedRequest chatgpt_types.ChatGPTRequest, proxyUrl string, stream bool, state *chatgpt.ChatClientState, pool *accounts.Pool) (*http.Response, *websocket.Conn, *chatgpt.TurnStile, int, error) {
+func conversationClientOrder(client httpclient.AuroraHttpClient, account *accounts.Account, translatedRequest chatgpt_types.ChatGPTRequest, stream bool, state *chatgpt.ChatClientState, pool *accounts.Pool) (*http.Response, *websocket.Conn, *chatgpt.TurnStile, int, error) {
+	proxyURL := account.Proxy
 	if state != nil {
 		state.ApplyToRequest(&translatedRequest)
 	}
 	turnTraceID := uuid.NewString()
 
-	(*client).SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
+	client.SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
 
-	turnStile, status, err := chatgpt.InitSentinelWithState(*client, account, proxyUrl, 0, state)
+	turnStile, status, err := chatgpt.InitSentinelWithState(client, account, proxyURL, 0, state)
 	if err != nil {
 		// sentinel 401 说明 token 可能过期，标记账号让 pool 后续绕过
 		if status == http.StatusUnauthorized && pool != nil {
 			pool.ReportFailure(account)
 		}
-		return nil, nil, nil, status, err
+		return nil, nil, nil, errorStatus(status), err
 	}
 
-	chatgpt.POSTConversationInit(*client, account, state)
+	chatgpt.POSTConversationInit(client, account, state)
 
 	var wsConn *websocket.Conn
 	if chatgpt.RequiresConversationWebsocket(stream, translatedRequest.ThinkingEffort) && account.Type.Satisfies(accounts.CapWebSocket) {
-		wsConn, err = chatgpt.DialChatWebsocketWithStateAndProxy(*client, account, state, proxyUrl)
+		wsConn, err = chatgpt.DialChatWebsocketWithStateAndProxy(client, account, state, proxyURL)
 		if err != nil {
 			return nil, nil, nil, http.StatusInternalServerError, err
 		}
 	}
 
-	conduitToken, err := chatgpt.PrepareConversationConduitFullWithSentinel(*client, translatedRequest, account, proxyUrl, turnTraceID, state, turnStile)
-	if err != nil {
-		if wsConn != nil {
-			wsConn.Close()
-		}
-		return nil, nil, nil, http.StatusInternalServerError, err
+	var response *http.Response
+	conduitToken, err := chatgpt.PrepareConversationConduitFullWithSentinel(client, translatedRequest, account, proxyURL, turnTraceID, state, turnStile)
+	if err == nil {
+		response, err = chatgpt.POSTconversationPreparedWithState(client, translatedRequest, account, turnStile, proxyURL, conduitToken, turnTraceID, state)
 	}
-
-	response, err := chatgpt.POSTconversationPreparedWithState(*client, translatedRequest, account, turnStile, proxyUrl, conduitToken, turnTraceID, state)
 	if err != nil {
 		if wsConn != nil {
 			wsConn.Close()
@@ -190,27 +252,6 @@ func conversationClientOrder(client **bogdanfinn.TlsClient, account *accounts.Ac
 		return nil, nil, nil, http.StatusInternalServerError, err
 	}
 	return response, wsConn, turnStile, http.StatusOK, nil
-}
-
-// setupClientWithProxy 创建带代理的 std client
-func setupClientWithProxy(proxyUrl string) *bogdanfinn.TlsClient {
-	client := bogdanfinn.NewStdClient()
-	if proxyUrl != "" {
-		_ = client.SetProxy(proxyUrl)
-	}
-	return client
-}
-
-// websocketProxyFunc 为 WebSocket 连接配置代理（从原 request.go 复制）
-func websocketProxyFunc(proxy string) (func(*fhttp.Request) (*url.URL, error), error) {
-	if proxy == "" {
-		return fhttp.ProxyFromEnvironment, nil
-	}
-	proxyURL, err := url.Parse(proxy)
-	if err != nil {
-		return nil, err
-	}
-	return fhttp.ProxyURL(proxyURL), nil
 }
 
 // original_requestHasFiles 检查请求消息中是否包含文件引用
@@ -249,113 +290,4 @@ func writeChatCompletionStreamDone(c *gin.Context, stopSent bool, model string, 
 	}
 	c.Writer.WriteString("data: [DONE]\n\n")
 	c.Writer.Flush()
-}
-
-// looksLikeSandboxRefusal 检测模型是否声称自己处于隔离环境/无法访问工具。
-func looksLikeSandboxRefusal(text string) bool {
-	if text == "" {
-		return false
-	}
-	t := strings.ToLower(text)
-	markers := []string{
-		"/mnt/data", "/workspace", "/home/oai", "filesystem isolado", "ambiente isolado",
-		"root linux", "linux/container", "container atual", "não tem acesso ao diret",
-		"nao tem acesso ao diret", "não está montado", "nao esta montado",
-		"não foi montado", "nao foi montado", "não existe neste ambiente",
-		"nao existe neste ambiente", "não pode continuar neste ambiente",
-		"não é possível ler", "nao e possivel ler",
-		"não foi possível abrir", "nao foi possivel abrir",
-		"não foi possível executar", "nao foi possivel executar",
-		"falha na interface de execução", "falha no parsing",
-		"inferência baseada na estrutura", "inferencia baseada na estrutura",
-		"baseada apenas na estrutura",
-	}
-	for _, m := range markers {
-		if strings.Contains(t, m) {
-			return true
-		}
-	}
-	return false
-}
-
-// appendToolDebugLog 把每次工具解析的输入文本和解析结果写入日志文件
-func appendToolDebugLog(path string, attempt int, text string, calls []officialtypes.ToolCall) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	callsJSON, _ := json.Marshal(calls)
-	fmt.Fprintf(f, "\n=== attempt %d ===\ntext: %s\ncalls: %s\n", attempt, text, string(callsJSON))
-}
-
-// ── Responses 流式事件构造器 ──
-
-func responsesCreatedEvent(respID, model string) string {
-	evt := map[string]interface{}{
-		"type": "response.created",
-		"response": map[string]interface{}{
-			"id": respID, "object": "response", "created_at": time.Now().Unix(),
-			"model": model, "status": "in_progress",
-		},
-	}
-	b, _ := json.Marshal(evt)
-	return string(b)
-}
-
-func responsesOutputItemAddedEvent(outputIndex int, itemID, itemType string) string {
-	evt := map[string]interface{}{
-		"type":         "response.output_item.added",
-		"output_index": outputIndex,
-		"item": map[string]interface{}{
-			"id": itemID, "type": itemType, "status": "in_progress",
-		},
-	}
-	b, _ := json.Marshal(evt)
-	return string(b)
-}
-
-func responsesOutputItemDoneEvent(outputIndex int, itemID, itemType, text string) string {
-	item := map[string]interface{}{
-		"id": itemID, "type": itemType, "status": "completed",
-	}
-	if itemType == "message" {
-		item["role"] = "assistant"
-		item["content"] = []map[string]interface{}{
-			{"type": "output_text", "text": text},
-		}
-	} else if itemType == "reasoning" {
-		item["content"] = []map[string]interface{}{
-			{"type": "reasoning_text", "text": text},
-		}
-	}
-	evt := map[string]interface{}{
-		"type":         "response.output_item.done",
-		"output_index": outputIndex,
-		"item":         item,
-	}
-	b, _ := json.Marshal(evt)
-	return string(b)
-}
-
-func responsesFailedEvent(msg string) string {
-	evt := map[string]interface{}{
-		"type": "response.failed",
-		"response": map[string]interface{}{
-			"error": map[string]interface{}{
-				"message": msg, "type": "server_error",
-			},
-		},
-	}
-	b, _ := json.Marshal(evt)
-	return string(b)
-}
-
-func responsesCompletedEvent(resp officialtypes.ResponsesResponse) string {
-	evt := map[string]interface{}{
-		"type":     "response.completed",
-		"response": resp,
-	}
-	b, _ := json.Marshal(evt)
-	return string(b)
 }

@@ -1,0 +1,14 @@
+{
+  "output": "data: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\",\"sentinel\":{\"delta\":\"hmm\",\"event\":\"thinking\",\"kind\":\"analysis\"}}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm\"},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\"}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"ok\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}],\"conversation_id\":\"conv-1\"}\n\n",
+  "text": "ok",
+  "thinking": "hmm",
+  "conversation_id": "conv-1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "delta": "hmm",
+      "event": "thinking",
+      "kind": "analysis"
+    }
+  ]
+}

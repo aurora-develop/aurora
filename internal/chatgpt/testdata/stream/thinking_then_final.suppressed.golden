@@ -1,0 +1,20 @@
+{
+  "output": "",
+  "text": "done deal",
+  "thinking": "thinking hard",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "delta": "think",
+      "event": "thinking",
+      "kind": "analysis"
+    },
+    {
+      "delta": "ing hard",
+      "event": "thinking",
+      "kind": "analysis"
+    }
+  ]
+}

@@ -135,6 +135,8 @@ type artifactAccumulator struct {
 	sandboxPendingEmited bool
 }
 
+const sandboxPathPrefix = "/mnt/data/"
+
 var sandboxFileRe = regexp.MustCompile(`/mnt/data/[^\s"'<>),;]+`)
 var fileIDRe = regexp.MustCompile(`file[-_][A-Za-z0-9]+`)
 
@@ -374,9 +376,11 @@ func walkSignals(v interface{}, ctx string, out *[]ArtifactSignal) {
 			walkSignals(item, ctx, out)
 		}
 	case string:
-		for _, m := range sandboxFileRe.FindAllString(x, -1) {
-			if isValidSandboxPath(m) {
-				*out = append(*out, ArtifactSignal{Type: SignalSandboxPath, Value: m})
+		if strings.Contains(x, sandboxPathPrefix) {
+			for _, m := range sandboxFileRe.FindAllString(x, -1) {
+				if isValidSandboxPath(m) {
+					*out = append(*out, ArtifactSignal{Type: SignalSandboxPath, Value: m})
+				}
 			}
 		}
 		if strings.HasPrefix(x, "sediment://") || strings.Contains(ctx, "asset_pointer") {
@@ -461,6 +465,9 @@ func inspectMessageMap(m map[string]interface{}, out *[]ArtifactSignal) {
 }
 
 func dedupeSignals(in []ArtifactSignal) []ArtifactSignal {
+	if len(in) == 0 {
+		return nil
+	}
 	seen := make(map[string]bool, len(in))
 	out := make([]ArtifactSignal, 0, len(in))
 	for _, s := range in {
@@ -530,7 +537,7 @@ func sandboxArtifactKind(art SandboxArtifact) string {
 }
 
 func isValidSandboxPath(value string) bool {
-	return strings.HasPrefix(value, "/mnt/data/") && path.Base(value) != "."
+	return strings.HasPrefix(value, sandboxPathPrefix) && path.Base(value) != "."
 }
 
 func extractFileID(value string) string {
@@ -624,7 +631,10 @@ func walkGeneratedImages(value interface{}, messageID, genID, parentGenID string
 }
 
 func dedupeParsedGeneratedImages(in []parsedGeneratedImage) []parsedGeneratedImage {
-	seen := map[string]bool{}
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(in))
 	var out []parsedGeneratedImage
 	for _, p := range in {
 		key := p.FileID + "\x00" + p.GenID + "\x00" + strconv.Itoa(p.SlotIndex)

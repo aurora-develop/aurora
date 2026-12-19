@@ -1,0 +1,11 @@
+{
+  "output": "",
+  "text": "part",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m9",
+  "stop_sent": true,
+  "continue": {
+    "conversation_id": "conv-1",
+    "parent_id": "m9"
+  }
+}

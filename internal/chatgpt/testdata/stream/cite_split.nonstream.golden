@@ -1,0 +1,7 @@
+{
+  "output": "",
+  "text": "See ([x](https://x.test)) tail end",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": false
+}

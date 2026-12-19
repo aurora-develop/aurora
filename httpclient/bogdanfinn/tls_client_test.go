@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/joho/godotenv"
@@ -103,4 +106,34 @@ func TestChatGPTModel(t *testing.T) {
 	}
 	json.NewDecoder(response.Body).Decode(&result)
 	fmt.Println(result)
+}
+
+func TestSetProxyKeepsConnectionPool(t *testing.T) {
+	var conns atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok")
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+
+	client := NewStdClient()
+	for range 4 {
+		if err := client.SetProxy(""); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Request(httpclient.GET, server.URL, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if n := conns.Load(); n != 1 {
+		t.Fatalf("connections = %d, want 1 (SetProxy must not discard the pool)", n)
+	}
 }

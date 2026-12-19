@@ -5,12 +5,11 @@ import (
 	"io"
 	"strings"
 
-	"aurora/httpclient/bogdanfinn"
+	chatgptrequestconverter "aurora/conversion/requests/chatgpt"
 	"aurora/internal/accounts"
 	"aurora/internal/chatgpt"
 	"aurora/internal/config"
 	officialtypes "aurora/typings/official"
-	chatgptrequestconverter "aurora/conversion/requests/chatgpt"
 
 	"github.com/gin-gonic/gin"
 )
@@ -75,27 +74,12 @@ func (h *AudioHandler) TTS(c *gin.Context) {
 		return
 	}
 
-	account, _, err := resolveAccount(c, h.accountPool, h.cfg, true)
-	if err != nil {
-		c.JSON(400, gin.H{"error": gin.H{
-			"message": err.Error(),
-			"type":    "authorization_error",
-			"param":   "Authorization",
-			"code":    400,
-		}})
+	account, ok := requireAccount(c, h.accountPool, h.cfg, "TTS", accounts.CapTTS)
+	if !ok {
 		return
 	}
-	if account == nil || account.Token == "" {
-		c.JSON(400, gin.H{"error": "TTS requires a logged-in ChatGPT access token."})
-		return
-	}
-	if !account.Type.Satisfies(accounts.CapTTS) {
-		c.JSON(403, gin.H{"error": "TTS requires a logged-in ChatGPT account."})
-		return
-	}
-
 	proxyUrl := account.Proxy
-	client := setupClientWithProxy(proxyUrl)
+	client := clientFor(account)
 
 	// Convert the chat request to a ChatGPT request
 	translated_request := chatgptrequestconverter.ConvertTTSAPIRequest(original_request.Input)
@@ -103,7 +87,7 @@ func (h *AudioHandler) TTS(c *gin.Context) {
 	clientState.ConversationID = translated_request.ConversationID
 	clientState.ParentMessageID = translated_request.ParentMessageID
 
-	response, wsConn, _, status, err := conversationClientOrder(&client, account, translated_request, proxyUrl, false, clientState, h.accountPool)
+	response, wsConn, _, status, err := conversationClientOrder(client, account, translated_request, false, clientState, h.accountPool)
 	if err != nil {
 		c.JSON(status, gin.H{"error": gin.H{
 			"message": err.Error(),
@@ -277,17 +261,7 @@ func (h *AudioHandler) handleTranscription(c *gin.Context, isTranslation bool) {
 		mimeType = "audio/mpeg"
 	}
 
-	// 使用账号绑定的 Client(有指纹 + 代理);不存在则新建
-	client, ok := account.Client.(*bogdanfinn.TlsClient)
-	if !ok || client == nil {
-		client = bogdanfinn.NewStdClient()
-		client.SetCookies("https://chatgpt.com", chatgpt.BasicCookies)
-		if proxyUrl != "" {
-			client.SetProxy(proxyUrl)
-		}
-	}
-
-	text, status, err := chatgpt.TranscribeAudio(client, account, proxyUrl, audioData, fileHeader.Filename, mimeType, language)
+	text, status, err := chatgpt.TranscribeAudio(clientFor(account), account, proxyUrl, audioData, fileHeader.Filename, mimeType, language)
 	if err != nil {
 		c.JSON(status, gin.H{"error": gin.H{
 			"message": err.Error(),

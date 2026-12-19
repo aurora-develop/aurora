@@ -18,7 +18,7 @@ import (
 
 // wssCommand 是 Service 层向 WSS goroutine 发送的指令
 type wssCommand struct {
-	Type    string      // "subscribe", "close"
+	Type    string // "subscribe", "close"
 	Payload interface{}
 	Result  chan<- wssResult
 }
@@ -64,7 +64,7 @@ func (a *WSSActor) Start() {
 	}
 	a.started = true
 	a.done = make(chan struct{})
-	go a.run()
+	go a.run(a.done)
 }
 
 // Stop 停止 WSS goroutine
@@ -97,7 +97,7 @@ func (a *WSSActor) Subscribe(topicID string) error {
 
 // ─── goroutine 主循环 ─────────────────────────────────────────────
 
-func (a *WSSActor) run() {
+func (a *WSSActor) run(done <-chan struct{}) {
 	reconnectDelay := time.Second
 
 	for {
@@ -105,7 +105,7 @@ func (a *WSSActor) run() {
 		err := a.connect()
 		if err != nil {
 			select {
-			case <-a.done:
+			case <-done:
 				return
 			default:
 			}
@@ -131,7 +131,7 @@ func (a *WSSActor) run() {
 		// 心跳定时器 (30s)
 		heartbeat := time.NewTicker(30 * time.Second)
 
-		err = a.mainLoop(readCh, errCh, heartbeat)
+		err = a.mainLoop(done, readCh, errCh, heartbeat)
 		heartbeat.Stop()
 
 		if a.conn != nil {
@@ -293,10 +293,10 @@ func (a *WSSActor) readLoop(readCh chan<- []byte, errCh chan<- error) {
 }
 
 // mainLoop select 主循环
-func (a *WSSActor) mainLoop(readCh <-chan []byte, errCh <-chan error, heartbeat *time.Ticker) error {
+func (a *WSSActor) mainLoop(done <-chan struct{}, readCh <-chan []byte, errCh <-chan error, heartbeat *time.Ticker) error {
 	for {
 		select {
-		case <-a.done:
+		case <-done:
 			return nil
 
 		case cmd := <-a.commands:
@@ -364,8 +364,8 @@ func (a *WSSActor) sendPresence() {
 	}
 	msg := []map[string]interface{}{
 		{"id": a.nextID(), "command": map[string]interface{}{
-			"type":    "presence",
-			"state":   "foreground",
+			"type":  "presence",
+			"state": "foreground",
 		}},
 	}
 	_ = a.conn.WriteJSON(msg)
@@ -389,4 +389,3 @@ func websocketProxyFunc(proxy string) (func(*fhttp.Request) (*url.URL, error), e
 	}
 	return fhttp.ProxyURL(proxyURL), nil
 }
-

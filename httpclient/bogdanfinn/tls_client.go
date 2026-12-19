@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sync"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	tls_client "github.com/bogdanfinn/tls-client"
@@ -14,6 +15,8 @@ import (
 type TlsClient struct {
 	Client    tls_client.HttpClient
 	ReqBefore handler
+
+	proxyMu sync.Mutex
 }
 
 type handler func(r *fhttp.Request) error
@@ -97,8 +100,20 @@ func (t *TlsClient) Request(method httpclient.HttpMethod, url string, headers ht
 	return convertResponse(do), nil
 }
 
+// SetProxy 切换代理。底层实现每次都会重建 transport 并丢弃整个连接池，
+// 所以代理未变化时必须是空操作，否则每个上游调用都要重新握手。
 func (t *TlsClient) SetProxy(url string) error {
+	t.proxyMu.Lock()
+	defer t.proxyMu.Unlock()
+	if t.Client.GetProxy() == url {
+		return nil
+	}
 	return t.Client.SetProxy(url)
+}
+
+// CloseIdleConnections 释放空闲连接，供账号被淘汰时调用。
+func (t *TlsClient) CloseIdleConnections() {
+	t.Client.CloseIdleConnections()
 }
 
 func (t *TlsClient) SetCookies(rawUrl string, cookies []*http.Cookie) {

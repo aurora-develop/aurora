@@ -106,19 +106,19 @@ func getConduitTokenWithState(client httpclient.AuroraHttpClient, message chatgp
 	// 已移除 conversation_mode / system_hints / supports_buffering,
 	// 新增 browser_context / is_do_not_remember / client_prepare_draft_length。
 	payload := map[string]interface{}{
-		"action":                   "next",
-		"model":                    conversationPrepareModel(message.Model),
-		"parent_message_id":        parentMessageID,
-		"timezone":                 conversationTimezone(),
-		"timezone_offset_min":      conversationTimezoneOffset(),
-		"is_do_not_remember":       message.HistoryAndTrainingDisabled,
-		"client_contextual_info":   chatgpt_types.ConversationContextualInfo(message.ClientContextualInfo, false),
-		"browser_context":          map[string]string{"instance_id": oaiBrowserInstance},
-		"supported_encodings":      []string{"v1"},
-		"client_prepare_state":     string(prepareState),
-		"client_prepare_dispatch":  "debounced",
-		"client_prepare_source":    "composer_editor_state",
-		"local_function_names":     []string{"local.continue_in_work"},
+		"action":                      "next",
+		"model":                       conversationPrepareModel(message.Model),
+		"parent_message_id":           parentMessageID,
+		"timezone":                    conversationTimezone(),
+		"timezone_offset_min":         conversationTimezoneOffset(),
+		"is_do_not_remember":          message.HistoryAndTrainingDisabled,
+		"client_contextual_info":      chatgpt_types.ConversationContextualInfo(message.ClientContextualInfo, false),
+		"browser_context":             map[string]string{"instance_id": oaiBrowserInstance},
+		"supported_encodings":         []string{"v1"},
+		"client_prepare_state":        string(prepareState),
+		"client_prepare_dispatch":     "debounced",
+		"client_prepare_source":       "composer_editor_state",
+		"local_function_names":        []string{"local.continue_in_work"},
 		"client_prepare_draft_length": len([]rune(conversationPartialText(message))),
 	}
 	if prepareState == PrepareStateSent || prepareState == PrepareStateSuccess {
@@ -348,31 +348,38 @@ func POSTconversationPreparedWithState(client httpclient.AuroraHttpClient, messa
 	return response, nil
 }
 
+// UpstreamError 把上游的非 200 响应转换为下游错误体。响应正常时返回 nil。
+func UpstreamError(response *http.Response) gin.H {
+	if response.StatusCode == http.StatusOK {
+		return nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	var upstream map[string]interface{}
+	if err := json.Unmarshal(body, &upstream); err != nil {
+		return gin.H{"error": gin.H{
+			"message": "Unknown error",
+			"type":    "internal_server_error",
+			"param":   nil,
+			"code":    "500",
+			"details": string(body),
+		}}
+	}
+	return gin.H{"error": gin.H{
+		"message": upstream["detail"],
+		"type":    response.Status,
+		"param":   nil,
+		"code":    "error",
+	}}
+}
+
 // Handle_request_error 检查响应状态码并在出错时写入 gin.Context。
 func Handle_request_error(c *gin.Context, response *http.Response) bool {
-	if response.StatusCode != 200 {
-		var error_response map[string]interface{}
-		err := json.NewDecoder(response.Body).Decode(&error_response)
-		if err != nil {
-			body, _ := io.ReadAll(response.Body)
-			c.JSON(response.StatusCode, gin.H{"error": gin.H{
-				"message": "Unknown error",
-				"type":    "internal_server_error",
-				"param":   nil,
-				"code":    "500",
-				"details": string(body),
-			}})
-			return true
-		}
-		c.JSON(response.StatusCode, gin.H{"error": gin.H{
-			"message": error_response["detail"],
-			"type":    response.Status,
-			"param":   nil,
-			"code":    "error",
-		}})
-		return true
+	payload := UpstreamError(response)
+	if payload == nil {
+		return false
 	}
-	return false
+	c.JSON(response.StatusCode, payload)
+	return true
 }
 
 // ContinueInfo 表示需要继续对话的信息。
@@ -395,4 +402,8 @@ type HandlerResult struct {
 	StopSent          bool
 	Continue          *ContinueInfo
 	ToolCalls         []official_types.ToolCall
+	// Err 表示流在正常结束前中断（上游报错、连接断开或下游离开），此时其余字段不可用。
+	Err error
+	// ErrReported 表示错误内容已经写给下游，调用方不应重复输出。
+	ErrReported bool
 }

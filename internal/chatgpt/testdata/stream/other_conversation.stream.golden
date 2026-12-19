@@ -1,0 +1,7 @@
+{
+  "output": "data: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"mine\",\"role\":\"assistant\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"!\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-QXlha2FBbmROaXhpZUFyZUF3ZXNvbWUK\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}],\"conversation_id\":\"conv-1\"}\n\n",
+  "text": "mine!",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": true
+}

@@ -1,0 +1,12 @@
+{
+  "output": "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"up\",\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"index\":0,\"finish_reason\":null}],\"conversation_id\":\"conv-1\"}\n\ndata: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"he\"},\"index\":0,\"finish_reason\":null}],\"sentinel\":{\"event\":\"artifact\",\"kind\":\"k\"}}\n\ndata: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"llo\"},\"index\":0,\"finish_reason\":null}]}\n\ndata: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}],\"conversation_id\":\"conv-1\"}\n\n",
+  "text": "hello",
+  "conversation_id": "conv-1",
+  "stop_sent": true,
+  "sentinel": [
+    {
+      "event": "artifact",
+      "kind": "k"
+    }
+  ]
+}

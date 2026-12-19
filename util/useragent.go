@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
-	"sync"
-	"time"
 )
 
 // FixedUserAgent 对齐 2026-12-18 chatgpt.com (Codex WebView) 抓包:
@@ -31,25 +29,13 @@ var userAgentSpecs = []userAgentSpec{
 	},
 }
 
-var (
-	uaRand     *rand.Rand
-	uaRandOnce sync.Once
-)
-
-func initUARand() {
-	uaRandOnce.Do(func() {
-		uaRand = rand.New(rand.NewSource(time.Now().UnixNano()))
-	})
-}
-
 // RandomUserAgent 返回一个随机的主流桌面浏览器 User-Agent
 func RandomUserAgent() string {
-	initUARand()
-	spec := userAgentSpecs[uaRand.Intn(len(userAgentSpecs))]
+	spec := userAgentSpecs[rand.Intn(len(userAgentSpecs))]
 
 	version := spec.MinVersion
 	if spec.MaxVersion > spec.MinVersion {
-		version += uaRand.Intn(spec.MaxVersion - spec.MinVersion + 1)
+		version += rand.Intn(spec.MaxVersion - spec.MinVersion + 1)
 	}
 
 	// 数一下模板里 %d 的个数,按个数填充 version

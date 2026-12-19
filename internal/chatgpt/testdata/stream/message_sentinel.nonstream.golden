@@ -1,0 +1,13 @@
+{
+  "output": "",
+  "text": "hi",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": false,
+  "sentinel": [
+    {
+      "event": "custom",
+      "n": 1
+    }
+  ]
+}

@@ -22,15 +22,59 @@ import (
 // 它只是**接收** CF 在简单 GET 请求(非 challenge 路径)下发的 cookie,并维持
 // CookieJar 的活跃度。当 cf_clearance 过期(15-30 分钟)时,需要重新走一次
 // 浏览器登录刷新。
+//
+// 引导状态按 client 隔离：每个账号有自己的 CookieJar，互不阻塞；
+// 同一个 client 的并发请求只会触发一次引导。
 type CookieBootstrap struct {
-	mu           sync.Mutex
-	bootstrapped bool
-	lastBootAt   time.Time
+	mu      sync.Mutex
+	clients map[httpclient.AuroraHttpClient]*clientBootstrap
 }
 
-// 全局引导器,所有 account 共享同一个 CookieJar(每个 client 各自有自己
-// 的 jar,这里只负责"告诉 caller 何时需要重引导")。
-var cookieBootstrap CookieBootstrap
+type clientBootstrap struct {
+	mu     sync.Mutex
+	bootAt time.Time // 受 CookieBootstrap.mu 保护
+}
+
+// cookieBootstrapCooldown 是同一 client 两次引导的最小间隔。纯 HTTP 引导经常拿不到
+// cf_clearance，没有冷却的话每个对话请求都会重复这几次预热 GET。
+const cookieBootstrapCooldown = 10 * time.Minute
+
+var cookieBootstrap = CookieBootstrap{clients: make(map[httpclient.AuroraHttpClient]*clientBootstrap)}
+
+// entry 返回 client 的引导状态，并顺带清理早已过期的条目。
+func (b *CookieBootstrap) entry(client httpclient.AuroraHttpClient) *clientBootstrap {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if state, ok := b.clients[client]; ok {
+		return state
+	}
+	for key, state := range b.clients {
+		if !state.bootAt.IsZero() && time.Since(state.bootAt) > cookieBootstrapCooldown {
+			delete(b.clients, key)
+		}
+	}
+	state := &clientBootstrap{}
+	b.clients[client] = state
+	return state
+}
+
+func (b *CookieBootstrap) coolingDown(state *clientBootstrap) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !state.bootAt.IsZero() && time.Since(state.bootAt) < cookieBootstrapCooldown
+}
+
+// finish 记录引导结果。全部请求都失败(网络不通)时移除条目，让下个请求可以立即重试。
+func (b *CookieBootstrap) finish(client httpclient.AuroraHttpClient, state *clientBootstrap, reached bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if reached {
+		state.bootAt = time.Now()
+		b.clients[client] = state
+	} else {
+		delete(b.clients, client)
+	}
+}
 
 // bootstrapCookieJar 主动访问 chatgpt.com 几个非 challenge 端点,
 // 让 CF 把 cf_clearance / __cf_bm 等 cookie 写入 jar。
@@ -38,47 +82,35 @@ var cookieBootstrap CookieBootstrap
 // 返回 true 表示 jar 已经有"基本可用"的 cookie,可以继续发请求。
 // 返回 false 表示拿不到(被 CF 拦了)。
 func bootstrapCookieJar(client httpclient.AuroraHttpClient, account *accounts.Account) bool {
-	cookieBootstrap.mu.Lock()
-	defer cookieBootstrap.mu.Unlock()
+	state := cookieBootstrap.entry(client)
+	state.mu.Lock()
+	defer state.mu.Unlock()
 
-	// 1) 快速路径:如果 jar 里已经有 cf_clearance 且 10 分钟内没刷新,跳过
-	if cookies := client.GetCookies("https://chatgpt.com"); hasUsableCookies(cookies) {
-		if time.Since(cookieBootstrap.lastBootAt) < 10*time.Minute {
-			cookieBootstrap.bootstrapped = true
-			return true
-		}
+	if cookieBootstrap.coolingDown(state) {
+		return hasUsableCookies(client.GetCookies("https://chatgpt.com"))
 	}
 
-	// 2) 拉首页 + 几个 warm-up 端点
 	header := createBaseHeader()
 	urls := []string{
-		"https://chatgpt.com/",                       // 首页 — CF 注入核心 cookie
-		"https://chatgpt.com/api/auth/session",       // 拉 session 状态,触发更多 Set-Cookie
-		"https://chatgpt.com/cdn-cgi/trace",          // CF trace,简单 200
+		"https://chatgpt.com/",                 // 首页 — CF 注入核心 cookie
+		"https://chatgpt.com/api/auth/session", // 拉 session 状态,触发更多 Set-Cookie
+		"https://chatgpt.com/cdn-cgi/trace",    // CF trace,简单 200
 	}
+	reached := false
 	for _, u := range urls {
 		resp, err := client.Request(http.MethodGet, u, header, nil, nil)
 		if err != nil || resp == nil {
 			continue
 		}
-		// 把响应里 Set-Cookie 的内容消费掉(让 jar 自动收集)
-		// tls-client 的 jar 在 Do() 时就会解析 Set-Cookie,这里只需 Drain body
+		reached = true
+		// tls-client 的 jar 在 Do() 时就会解析 Set-Cookie,这里只需 Drain body 以复用连接
 		if resp.Body != nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 		}
-		_ = header
 	}
-
-	cookieBootstrap.lastBootAt = time.Now()
-	cookieBootstrap.bootstrapped = true
-
-	// 3) 校验:必须至少有 cf_clearance 或 session-token,否则视为引导失败
-	cookies := client.GetCookies("https://chatgpt.com")
-	if !hasUsableCookies(cookies) {
-		return false
-	}
-	return true
+	cookieBootstrap.finish(client, state, reached)
+	return hasUsableCookies(client.GetCookies("https://chatgpt.com"))
 }
 
 // hasUsableCookies 检查 jar 里是否有"能过 CF"的关键 cookie。

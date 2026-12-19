@@ -30,10 +30,8 @@ func InvalidRequest(c *gin.Context, message string, code interface{}) {
 
 // MissingParam 返回缺少必填参数的 400 错误。
 func MissingParam(c *gin.Context, param, code string) {
-	InvalidRequest(c, "Missing required parameter: "+param, code)
-	p := param
 	JSONError(c, http.StatusBadRequest, "invalid_request_error",
-		"Missing required parameter: "+param, &p, code)
+		"Missing required parameter: "+param, &param, code)
 }
 
 // AuthError 返回鉴权错误。

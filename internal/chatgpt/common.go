@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -167,7 +168,8 @@ func readResponseSnippet(body io.Reader, limit int64) string {
 	return string(data)
 }
 
-var urlAttrMap = make(map[string]string)
+// urlAttributions 跨请求缓存引用来源名称 (url -> attribution)，会被并发的会话同时读写。
+var urlAttributions sync.Map
 
 type urlAttr struct {
 	Url         string `json:"url"`
@@ -184,7 +186,11 @@ func setTeamAccountHeader(header httpclient.AuroraHeaders, account *accounts.Acc
 // getURLAttribution 获取 URL 的 attribution。
 func getURLAttribution(client httpclient.AuroraHttpClient, account *accounts.Account, url string) string {
 	requestURL := BaseURL + "/attributions"
-	payload := bytes.NewBuffer([]byte(`{"urls":["` + url + `"]}`))
+	body, err := json.Marshal(map[string][]string{"urls": {url}})
+	if err != nil {
+		return ""
+	}
+	payload := bytes.NewReader(body)
 	header := baseHeaderFromAccount(account)
 	if account != nil && account.PUID != "" {
 		header.Set("Cookie", "_puid="+account.PUID+";")

@@ -1,0 +1,15 @@
+{
+  "output": "",
+  "text": "no file",
+  "conversation_id": "conv-1",
+  "parent_message_id": "m1",
+  "stop_sent": true,
+  "signals": [
+    "code_interpreter_recipient=code_interpreter@sse",
+    "execution_output=code@sse",
+    "execution_output=execution_output@sse",
+    "python_tool=python@sse",
+    "tool_invoked_metadata=python@server_ste_metadata",
+    "turn_use_case=code@server_ste_metadata"
+  ]
+}
